@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { classifyTitle, initialTitles, registerTitles } from '../public/shelf-model.js';
+
+const provider = (books = [], options = {}) => ({
+  providerId: 'source', providerName: '도서관', ok: true, searchable: true, books, ...options
+});
+const book = (state, changes = {}) => ({ title: '테오', decision: { state }, ...changes });
+
+test('the ten starting titles can be supplemented without duplicates or invalid entries', () => {
+  assert.equal(initialTitles.length, 10);
+  const result = registerTitles(initialTitles, [' 테오 ', '늙음 의 레슨', '다른 책', '다른 책', '!!', '가'.repeat(81)]);
+  assert.equal(result.added, 1);
+  assert.equal(result.duplicates, 3);
+  assert.equal(result.invalid.length, 2);
+  assert.equal(result.titles.at(-1), '다른 책');
+  assert.equal(initialTitles.length, 10);
+});
+
+test('immediate reading takes priority, followed by mutual loan, on-site loan and reservation', () => {
+  const mutual = provider([book('borrow_now', { isMutualLoanAvailable: true })], { isPhysicalProvider: true });
+  const visit = provider([book('borrow_now')], { isPhysicalProvider: true });
+  const reserve = provider([book('reserve', { decision: { state: 'reserve', reason: 'reservation_action_available' } })]);
+  const read = provider([book('borrow_now')], { isExternalProvider: true });
+  assert.equal(classifyTitle('테오', [reserve]).category, 'reserve');
+  assert.equal(classifyTitle('테오', [reserve, visit]).entry.route, 'visit');
+  assert.equal(classifyTitle('테오', [reserve, mutual, visit]).category, 'mutual');
+  assert.equal(classifyTitle('테오', [reserve, mutual, visit, read]).entry.route, 'read');
+});
+
+test('a catalogue subtitle matches, but a sequel, commentary, or audiobook does not match the requested book', () => {
+  const exact = book('borrow_now', { title: '테오 : 앨런 레비 장편소설' });
+  const other = [
+    book('borrow_now', { title: '테오 2' }),
+    book('borrow_now', { title: '테오: 2권' }),
+    book('borrow_now', { title: '테오 읽기' }),
+    book('borrow_now', { contentKind: 'audiobook' })
+  ];
+  assert.equal(classifyTitle('테오', [provider(other)]).category, 'unavailable');
+  assert.equal(classifyTitle('테오', [provider([...other, exact])]).category, 'now');
+});
+
+test('unknown state, partial search, or an inferred reservation queue cannot imply availability or absence', () => {
+  assert.equal(classifyTitle('테오', [provider([])]).category, 'unavailable');
+  assert.equal(classifyTitle('테오', [provider([book('unavailable')])]).matched, true);
+  assert.equal(classifyTitle('테오', [provider([], { ok: false })]).category, 'check');
+  assert.equal(classifyTitle('테오', [provider([], { partialResults: true })]).category, 'check');
+  assert.equal(classifyTitle('테오', [provider([book('unknown')])]).category, 'check');
+  assert.equal(classifyTitle('테오', [provider([book('reserve', { rawStatusText: '예약중 / 무인예약 가능' })])]).category, 'check');
+  assert.equal(classifyTitle('테오', [provider([book('borrow_now')]), provider([], { ok: false })]).incomplete, true);
+});

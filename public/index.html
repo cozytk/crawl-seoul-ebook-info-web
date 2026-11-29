@@ -9,7 +9,7 @@
     <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="/favicon.ico?v=20260912-search" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=20260912-search" />
     <link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon-64.png?v=20260912-search" />
-    <link rel="stylesheet" href="/styles.css?v=20260912-search" />
+    <link rel="stylesheet" href="/styles.css?v=20261129" />
   </head>
   <body>
     <noscript><p class="search-warning">통합 검색에는 자바스크립트가 필요합니다. 브라우저 설정에서 자바스크립트를 켜고 다시 접속해 주세요.</p></noscript>
@@ -20,10 +20,13 @@
           <img class="brand-mark" src="/icons/favicon-128.png?v=20260912-search" width="40" height="40" alt="" aria-hidden="true" />
           <strong>서울의 서재</strong><span class="brand-caption">도서 통합검색</span>
         </a>
+        <nav class="header-actions" aria-label="주 메뉴">
+        <a href="/shelf" class="button shelf-nav">내 목록</a>
         <button class="button button-quiet sources-trigger" data-open-sources type="button">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 21h16M5 10v11m5-11v11m4-11v11m5-11v11M3 10h18V7L12 3 3 7v3Z"/></svg>
           <span>검색처 안내</span><span id="source-count" class="count-badge">—</span>
         </button>
+        </nav>
       </div>
     </header>
 
@@ -63,7 +66,8 @@
         <p id="cache-note" class="cache-note" hidden>최근 확인한 결과를 빠르게 불러왔어요. 최신 대출 상태는 ‘새로 확인’을 눌러 확인하세요.</p>
         <div id="search-warning" class="search-warning" hidden></div>
         <section id="recommendation" class="recommendation" aria-label="추천 이용 경로" hidden></section>
-        <div class="results-heading"><div><h2 id="results-title" tabindex="-1">검색 결과</h2><p id="result-meta"></p></div><div class="results-actions"><button id="share-search" class="text-button" type="button" aria-label="검색어와 필터가 담긴 링크 복사">검색 공유</button><label class="sort-label"><span class="sr-only">결과 정렬</span><select id="sort-order"><option value="relevance">관련도순</option><option value="available">이용 가능순</option></select></label></div></div>
+        <div class="results-heading"><div><h2 id="results-title" tabindex="-1">검색 결과</h2><p id="result-meta"></p></div><div class="results-actions"><button id="save-search-title" class="text-button" type="button">제목 담기</button><button id="share-search" class="text-button" type="button" aria-label="검색어와 필터가 담긴 링크 복사">검색 공유</button><label class="sort-label"><span class="sr-only">결과 정렬</span><select id="sort-order"><option value="relevance">관련도순</option><option value="available">이용 가능순</option></select></label></div></div>
+        <p id="save-search-feedback" class="save-search-feedback" role="status" hidden></p>
         <div id="share-fallback" class="share-fallback" hidden><label for="share-url">검색 링크를 선택해 복사하세요.</label><input id="share-url" type="url" readonly /><button id="close-share" class="text-button" type="button">닫기</button></div>
         <div id="filter-bar" class="filter-bar">
           <div id="format-filters" class="format-filters" role="group" aria-label="자료 유형">

@@ -1,4 +1,5 @@
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, previewEntries, sourceIssues, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
+import { loadShelf, registerTitles, saveShelf } from './shelf-model.js';
 
 const $ = selector => document.querySelector(selector);
 const icons = {
@@ -55,6 +56,24 @@ function link(text, url, className = '', accessibleName = '') {
   return node;
 }
 function announce(message) { $('#announcement').textContent = message; }
+
+function saveTitle(title) {
+  const result = registerTitles(loadShelf(), [title]);
+  const saved = result.added && saveShelf(result.titles);
+  const feedback = $('#save-search-feedback');
+  feedback.replaceChildren(
+    document.createTextNode(saved ? `‘${title}’을(를) 담았어요. ` : result.duplicates ? '이미 담아둔 책이에요. ' : '책을 담지 못했어요. 제목과 브라우저 저장 설정을 확인해 주세요. '),
+    linkToShelf()
+  );
+  feedback.hidden = false;
+  return saved || result.duplicates > 0;
+}
+
+function linkToShelf() {
+  const anchor = el('a', '', '내 목록 보기');
+  anchor.href = '/shelf';
+  return anchor;
+}
 function readRecent() {
   try {
     const items = JSON.parse(localStorage.getItem('seoul-library:recent') || '[]');
@@ -112,6 +131,7 @@ $('#cancel-search').addEventListener('click', () => {
   announce('검색을 중지했습니다. 도착한 결과는 계속 확인할 수 있습니다.');
   $('#q').focus();
 });
+$('#save-search-title').addEventListener('click', () => saveTitle(state.query));
 $('#refresh-search').addEventListener('click', () => search(state.query, { preserve: true, fresh: true }));
 $('#share-search').addEventListener('click', async () => {
   const url = searchViewURL(location.href, state);
@@ -212,6 +232,7 @@ async function search(query, { historyMode = 'push', view, preserve = false, pro
     return;
   }
   $('#query-error').hidden = true;
+  $('#save-search-feedback').hidden = true;
   $('#q').removeAttribute('aria-invalid');
   state.controller?.abort();
   const requestId = ++state.requestId;
@@ -492,7 +513,15 @@ function renderBook(group) {
   summary.append(document.createTextNode(`${sources}개 검색처 · ${group.entries.length}개 이용 정보`));
   if (count) summary.append(document.createTextNode(' · '), el('strong', '', `${count}개 바로 이용 가능`));
   heading.append(summary);
-  header.append(cover, heading);
+  const save = button('담기', 'button shelf-save-book', () => {
+    if (saveTitle(group.title)) {
+      save.textContent = '담음';
+      save.setAttribute('aria-label', `${group.title} 내 목록에 담음`);
+    }
+  });
+  save.setAttribute('aria-label', `${group.title} 내 목록에 담기`);
+  save.dataset.focusKey = `save:${group.key}`;
+  header.append(cover, heading, save);
   const rows = el('div', 'book-rows');
   const ordered = previewEntries(group.entries);
   ordered.slice(0, 3).forEach(entry => rows.append(renderEntry(entry, group.title)));

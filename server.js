@@ -96,6 +96,7 @@ const INVALID_CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
 const searchRateLimitBuckets = new Map();
 
 app.use(express.static(path.join(__dirname, "public")));
+app.get("/shelf", (_, res) => res.sendFile(path.join(__dirname, "public", "shelf.html")));
 
 app.get("/api/config/providers", (_, res) => {
   res.json({

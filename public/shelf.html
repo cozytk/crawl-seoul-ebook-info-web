@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f8fa" />
+    <title>내 목록 — 서울의 서재</title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="/styles.css?v=20261129" />
+    <link rel="stylesheet" href="/shelf.css?v=20261129" />
+  </head>
+  <body>
+    <a class="skip-link" href="#shelf-title">책 등록으로 건너뛰기</a>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="/" aria-label="서울의 서재 홈">
+          <img class="brand-mark" src="/icons/favicon-128.png" width="40" height="40" alt="" />
+          <strong>서울의 서재</strong><span class="brand-caption">도서 통합검색</span>
+        </a>
+        <nav class="header-actions" aria-label="주 메뉴">
+          <a href="/" class="button button-quiet">책 검색</a>
+          <a href="/shelf" class="button shelf-nav" aria-current="page">내 목록</a>
+        </nav>
+      </div>
+    </header>
+    <main class="main-shell shelf-shell">
+      <div class="shelf-intro">
+        <h1>내 목록</h1>
+        <p>읽고 싶은 책을 담아두고 지금 이용할 수 있는 곳을 확인하세요.</p>
+      </div>
+      <section class="shelf-entry" aria-label="책 등록">
+        <form id="shelf-add">
+          <label for="shelf-title">책 제목</label>
+          <div class="shelf-input-row">
+            <input id="shelf-title" required maxlength="80" placeholder="예: 과학적으로 옳다는 착각" autocomplete="off" enterkeyhint="done" />
+            <button type="submit" class="button button-primary">책 추가</button>
+          </div>
+        </form>
+        <details id="shelf-bulk">
+          <summary>여러 권 한 번에 추가</summary>
+          <form id="shelf-bulk-form">
+            <label for="shelf-titles">한 줄에 한 권씩 제목을 붙여넣으세요.</label>
+            <textarea id="shelf-titles" rows="5" maxlength="8000" required placeholder="첫 번째 책 제목&#10;두 번째 책 제목"></textarea>
+            <button type="submit" class="button button-primary">목록에 모두 추가</button>
+          </form>
+        </details>
+        <div class="shelf-feedback">
+          <p id="shelf-feedback" role="status"></p>
+          <button type="button" class="text-button" id="shelf-undo" hidden>삭제 취소</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="shelf-results">
+        <div class="shelf-results-heading">
+          <div><h2 id="shelf-results">이용 상태 <span id="shelf-count"></span></h2><p id="shelf-progress" role="status"></p></div>
+          <button id="shelf-refresh" class="button shelf-refresh" type="button">전체 새로 확인</button>
+        </div>
+        <p id="shelf-empty" class="shelf-empty" hidden>아직 등록한 책이 없어요. 위에서 읽고 싶은 책을 추가해 보세요.</p>
+        <div class="shelf-grid">
+          <section class="shelf-lane shelf-now" data-category="now" aria-labelledby="shelf-now">
+            <div class="shelf-lane-heading"><h3 id="shelf-now">지금 볼 수 있는 책</h3><span class="shelf-lane-count"></span></div>
+            <ul class="shelf-books"></ul>
+          </section>
+          <section class="shelf-lane shelf-mutual" data-category="mutual" aria-labelledby="shelf-mutual">
+            <div class="shelf-lane-heading"><h3 id="shelf-mutual">상호대차할 수 있는 책</h3><span class="shelf-lane-count"></span></div>
+            <ul class="shelf-books"></ul>
+          </section>
+          <section class="shelf-lane shelf-reserve" data-category="reserve" aria-labelledby="shelf-reserve">
+            <div class="shelf-lane-heading"><h3 id="shelf-reserve">예약이 필요한 책</h3><span class="shelf-lane-count"></span></div>
+            <ul class="shelf-books"></ul>
+          </section>
+          <section class="shelf-lane shelf-unavailable" data-category="unavailable" aria-labelledby="shelf-unavailable">
+            <div class="shelf-lane-heading"><h3 id="shelf-unavailable">현재 이용할 수 없는 책</h3><span class="shelf-lane-count"></span></div>
+            <ul class="shelf-books"></ul>
+          </section>
+        </div>
+        <section class="shelf-lane shelf-check" data-category="check" aria-labelledby="shelf-check" hidden>
+          <div class="shelf-lane-heading"><h3 id="shelf-check">확인 중이거나 확인이 필요한 책</h3><span class="shelf-lane-count"></span></div>
+          <ul class="shelf-books"></ul>
+        </section>
+        <p class="shelf-note">목록은 이 브라우저에 저장됩니다. 대출·예약·구독 이용 조건은 각 서비스에서 확인하세요.</p>
+      </section>
+      <noscript><p class="search-warning">내 목록을 사용하려면 자바스크립트를 켜 주세요.</p></noscript>
+    </main>
+    <script type="module" src="/shelf.js"></script>
+  </body>
+</html>

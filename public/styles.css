@@ -38,6 +38,8 @@ svg { width: 20px; height: 20px; flex-shrink: 0; stroke: currentColor; stroke-wi
 .skip-link:focus { top: 10px; }
 .site-header { background: var(--paper); border-bottom: 1px solid var(--line); }
 .header-inner { max-width: 1184px; height: 80px; margin: auto; padding: 0 32px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.header-actions { display: flex; align-items: center; gap: 6px; }
+.header-actions .button { white-space: nowrap; }
 .brand { display: inline-flex; gap: 12px; align-items: center; white-space: nowrap; }
 .brand { min-height: 44px; }
 .brand-mark { width: 40px; height: 40px; object-fit: contain; flex-shrink: 0; }
@@ -49,6 +51,11 @@ svg { width: 20px; height: 20px; flex-shrink: 0; stroke: currentColor; stroke-wi
 .count-badge { background: #edf0f5; color: var(--secondary); font-size: 11px; padding: 0 6px; border-radius: 5px; font-variant-numeric: tabular-nums; }
 .button-primary { background: var(--blue); color: white; }
 .button-primary:hover { background: var(--blue-dark); color: white; }
+.shelf-nav { color: var(--blue-dark); background: var(--blue-wash); }
+.shelf-nav:hover { background: #dce8ff; }
+.shelf-save-book { align-self: flex-start; flex-shrink: 0; color: var(--blue-dark); background: var(--blue-wash); }
+.save-search-feedback { margin: -8px 0 14px; color: var(--secondary); font-size: 13px; }
+.save-search-feedback a { color: var(--blue-dark); text-decoration: underline; }
 .main-shell { max-width: 1184px; padding: 0 32px; margin: 0 auto; min-height: calc(100svh - 180px); }
 .search-section { padding: 48px 0 30px; }
 .has-query .search-section { padding: 25px 0 5px; }
@@ -221,6 +228,11 @@ body:has(dialog[open]) { overflow: hidden; }
   .availability-row { grid-template-columns: minmax(0,1fr) 130px 100px; gap: 12px; }
 }
 @media (max-width: 720px) {
+  .header-inner:has(.header-actions) { gap: 8px; }
+  .header-actions .button { padding-inline: 8px; font-size: 12px; gap: 4px; }
+  .header-actions .sources-trigger .count-badge { display: none; }
+  .book-header:has(.shelf-save-book) { flex-wrap: wrap; }
+  .shelf-save-book { margin-left: auto; }
   .header-inner { height: 66px; padding: 0 20px; }
   .brand { gap: 9px; }
   .brand strong { font-size: 19px; }
