@@ -1,5 +1,6 @@
 import { classifyTitle, loadShelf, registerTitles, saveShelf, SHELF_KEY } from './shelf-model.js';
 import { titleKey } from './search-model.js';
+import { formatCheckedAt, hasSearchResults, readSearchCache, writeSearchCache } from './search-cache.js';
 
 const $ = (selector) => document.querySelector(selector);
 const lanes = [...document.querySelectorAll('[data-category]')];
@@ -113,6 +114,13 @@ async function lookup(title, fresh) {
   const params = new URLSearchParams({ q: title });
   if (fresh) params.set('fresh', '1');
   try {
+    if (!fresh) {
+      const cached = await readSearchCache(title);
+      if (cached) {
+        results.set(title, { ...classifyTitle(title, cached.libraryResults), searchedAt: cached.searchedAt });
+        return;
+      }
+    }
     const response = await fetch(`/api/search?${params}`, { signal: AbortSignal.timeout(30000) });
     if (response.status === 429) {
       const delay = Math.max(Number(response.headers.get('retry-after')) || 60, 1) * 1000;
@@ -122,15 +130,20 @@ async function lookup(title, fresh) {
       return;
     }
     if (!response.ok) throw new Error('조회 실패');
-    const { libraryResults } = await response.json();
-    results.set(title, classifyTitle(title, libraryResults));
+    const data = await response.json();
+    if (!hasSearchResults(data.libraryResults)) throw new Error('조회 실패');
+    results.set(title, { ...classifyTitle(title, data.libraryResults), searchedAt: data.searchedAt });
+    await writeSearchCache(title, data);
   } catch {
-    results.set(title, { category: 'check', incomplete: true });
+    const previous = results.get(title);
+    results.set(title, previous?.searchedAt
+      ? { ...previous, refreshFailed: true }
+      : { category: 'check', incomplete: true });
   }
 }
 
 const routeActions = {
-  read: '읽으러 가기', visit: '소장처 보기', mutual: '상호대차 확인', reserve: '예약 확인'
+  read: '읽으러 가기', visit: '소장처 보기', mutual: '상호대차 확인', reserve: '예약 확인', sam: 'SAM 이용권 확인'
 };
 
 function describe(result) {
@@ -138,7 +151,7 @@ function describe(result) {
     const { book, provider, route } = result.entry;
     const source = book.localLibraryName || provider.providerName;
     const plans = book.subscriptionPlanLabels?.join(' · ');
-    const facts = [source, plans || (provider.isExternalProvider ? '구독 필요' : ''),
+    const facts = [source, plans, route === 'sam' ? '유료 이용권 필요' : provider.isExternalProvider && !plans ? '구독 필요' : '',
       route === 'visit' ? '방문 대출' : '', book.author ? `저자 ${book.author}` : ''];
     return facts.filter(Boolean).join(' · ');
   }
@@ -155,45 +168,60 @@ function textLink(label, href, action) {
   return link;
 }
 
-function renderBook(title) {
+function renderBook(title, showPaid) {
   const row = element('li', 'shelf-book');
   row.dataset.title = title;
-  const result = results.get(title);
+  const saved = results.get(title);
+  const result = showPaid ? { ...saved, entry: saved.paid } : saved;
+  const canManage = !showPaid || saved.category === 'sam';
   const waiting = queue.has(title) || running.has(title);
   row.append(element('h4', '', title));
   const pending = pauseUntil > Date.now() ? '잠시 후 다시 확인해요.' : '이용 상태 확인 중…';
   const description = result ? describe(result) : pending;
   row.append(element('p', '', waiting && result ? `${description} · 다시 확인 중` : description));
-  if (result?.incomplete && result.entry && !waiting) row.append(element('p', '', '일부 검색처는 확인하지 못했어요.'));
+  if (result?.searchedAt) {
+    const time = element('time', '', `${formatCheckedAt(result.searchedAt)} 확인`);
+    time.dateTime = result.searchedAt;
+    const stamp = element('p');
+    stamp.append(time);
+    row.append(stamp);
+  }
+  if (canManage && !waiting) {
+    if (result?.refreshFailed) row.append(element('p', '', '새로 확인하지 못해 이전 결과를 표시해요.'));
+    else if (result?.incomplete && result.entry) row.append(element('p', '', '일부 검색처는 확인하지 못했어요.'));
+  }
   const actions = element('div', 'shelf-book-actions');
   if (result?.entry) {
     const { book, provider, route } = result.entry;
     try {
       const url = new URL(book.detailURL || provider.searchURL);
       if (['http:', 'https:'].includes(url.protocol)) {
-        const link = textLink(routeActions[route], url.href, route);
+        const label = provider.providerId === 'millie' ? '밀리의서재에서 읽기' : routeActions[route];
+        const link = textLink(label, url.href, route);
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         actions.append(link);
       }
     } catch { /* Full search is still available below. */ }
   }
-  const search = textLink('검색 결과', `/?${new URLSearchParams({ q: title })}`);
+  const search = textLink('검색 결과', `/search?${new URLSearchParams({ q: title })}`);
   search.setAttribute('aria-label', `${title} 검색 결과`);
   actions.append(search);
-  if (result?.incomplete && !waiting) {
+  if (canManage && (result?.incomplete || result?.refreshFailed) && !waiting) {
     const retry = element('button', 'text-button', '다시 확인');
     retry.type = 'button';
     retry.dataset.action = 'retry';
     retry.addEventListener('click', () => enqueue([title], true));
     actions.append(retry);
   }
-  const removeButton = element('button', 'text-button shelf-remove', '삭제');
-  removeButton.type = 'button';
-  removeButton.dataset.action = 'remove';
-  removeButton.setAttribute('aria-label', `${title} 목록에서 삭제`);
-  removeButton.addEventListener('click', () => remove(title));
-  actions.append(removeButton);
+  if (canManage) {
+    const removeButton = element('button', 'text-button shelf-remove', '삭제');
+    removeButton.type = 'button';
+    removeButton.dataset.action = 'remove';
+    removeButton.setAttribute('aria-label', `${title} 목록에서 삭제`);
+    removeButton.addEventListener('click', () => remove(title));
+    actions.append(removeButton);
+  }
   row.append(actions);
   return row;
 }
@@ -212,19 +240,21 @@ function render() {
   if (progress.textContent !== message) progress.textContent = message;
   const active = document.activeElement;
   const focusedTitle = active?.closest('.shelf-book')?.dataset.title;
+  const focusedCategory = active?.closest('[data-category]')?.dataset.category;
   const focusedAction = active?.dataset.action;
   let replacement;
   for (const lane of lanes) {
     const category = lane.dataset.category;
-    const items = titles.filter((title) => (results.get(title)?.category || 'check') === category);
-    lane.hidden = !titles.length || (category === 'check' && !items.length);
+    const showPaid = category === 'sam';
+    const items = titles.filter(title => showPaid ? results.get(title)?.paid : (results.get(title)?.category || 'check') === category);
+    lane.hidden = !titles.length || ((showPaid || category === 'check') && !items.length);
     lane.querySelector('.shelf-lane-count').textContent = `${items.length}권`;
     const list = lane.querySelector('ul');
     if (items.length) {
-      const rows = items.map(renderBook);
+      const rows = items.map(title => renderBook(title, showPaid));
       list.replaceChildren(...rows);
       const focusedRow = rows.find((row) => row.dataset.title === focusedTitle);
-      replacement ||= focusedRow && (
+      if (focusedRow && (!replacement || focusedCategory === category)) replacement = (
         [...focusedRow.querySelectorAll('[data-action]')].find((action) => action.dataset.action === focusedAction) ||
         focusedRow.querySelector('[data-action="search"]')
       );

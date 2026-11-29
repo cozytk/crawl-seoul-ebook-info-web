@@ -46,10 +46,10 @@ try {
         return route.fulfill({ contentType: "text/event-stream", body:
           event("start", { totalProviders: libraryResults.length }) +
           libraryResults.map((result) => event("provider", result)).join("") +
-          event("done", { libraryResults }) });
+          event("done", { libraryResults, searchedAt: new Date().toISOString() }) });
       });
     }
-    await page.goto(baseURL);
+    await page.goto(new URL('/search', baseURL).href);
     await expect(page.locator("#source-count")).toHaveText(String(providers.length));
     const search = async () => {
       await page.locator("#q").fill(query);
@@ -70,6 +70,8 @@ try {
       assert.equal(new URL(page.url()).searchParams.get('status'), 'reserve');
       await page.reload();
       await expect(page.locator('#progress-label')).toContainText('확인 완료');
+      await expect(page.locator('#cache-note')).toContainText('이 브라우저에 저장된 결과');
+      assert.equal(requests.length, 1);
       await expect(page.locator('#status-filter')).toHaveValue('reserve');
       await expect(page.locator('#format-filters [data-format="physical"]')).toHaveAttribute('aria-pressed', 'true');
       await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('permission denied')) } }));
@@ -83,7 +85,9 @@ try {
       await expect(page.locator('#search-progressbar')).toHaveAttribute('aria-valuenow', String(providers.length));
 
       scenario = "failure";
-      await search();
+      await page.locator('#reset-filters').click();
+      await page.locator('#refresh-search').click();
+      await expect(page.locator('#refresh-search')).toBeEnabled();
       await expect(page.locator("#search-warning")).toBeVisible();
       await page.locator('#format-filters [data-format="physical"]').click();
       await expect(page.locator("#book-results")).toContainText("이 조건의 검색처를 확인하지 못했어요");
@@ -103,7 +107,8 @@ try {
       await expect(extra.locator('.availability-row')).toHaveCount(1);
       await expect(page.locator('#book-results .location-name').filter({ hasText: '서울도서관' })).toBeVisible();
       scenario = "empty";
-      await search();
+      await page.locator('#refresh-search').click();
+      await expect(page.locator('#refresh-search')).toBeEnabled();
       await expect(page.locator("#search-warning")).toBeHidden();
       await expect(page.locator("#book-results")).toContainText("이 검색어로 찾은 책이 없어요");
       const previousRequests = requests.length;

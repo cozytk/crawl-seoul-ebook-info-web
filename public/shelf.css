@@ -34,7 +34,8 @@
 .shelf-book-actions .shelf-primary-action { color: var(--blue-dark); font-weight: 700; }
 .shelf-book-actions .shelf-remove { margin-left: auto; }
 .shelf-lane-empty { padding: 14px 16px; color: var(--muted); font-size: 13px; }
-.shelf-check { margin-top: 14px; }
+.shelf-check, .shelf-sam { margin-top: 14px; }
+.shelf-sam-note { padding: 10px 16px 0; color: var(--secondary); font-size: 13px; }
 .shelf-note, .shelf-empty { color: var(--secondary); font-size: 13px; margin-top: 14px; }
 @media (max-width: 720px) {
   .shelf-intro { padding: 26px 0 16px; }

@@ -1,4 +1,4 @@
-import { compareEntries, entriesFrom, formatOf, sourceIssues, titleKey } from './search-model.js';
+import { compareEntries, entriesFrom, formatOf, isSam, matchesBookTitle, sourceIssues, titleKey } from './search-model.js';
 
 export const SHELF_KEY = 'seoul-library:shelf';
 export const initialTitles = [
@@ -51,19 +51,6 @@ export function saveShelf(titles) {
   }
 }
 
-function matchesTitle(title, candidate) {
-  if (!candidate) return false;
-  if (titleKey(title) === titleKey(candidate)) return true;
-  // A main title can match a catalogue subtitle or ordinary edition label.
-  // Volume numbers and other text are preserved by requiring equality.
-  const edition = candidate.replace(/^\s*(?:\[전자책\]|\(큰글자도서\))\s*/i, '')
-    .replace(/\s*[([](?:개정판|큰글자책|큰글자도서)[)\]]\s*/g, ' ');
-  if (titleKey(title) === titleKey(edition)) return true;
-  const [main, subtitle] = edition.split(/[:：=]/);
-  return Boolean(subtitle && !/^\s*(?:제?\s*\d+(?:\s*[권편부]|\s*$)|[상중하](?:\s|$))/.test(subtitle) &&
-    titleKey(title) === titleKey(main));
-}
-
 function routeFor(entry) {
   const { book } = entry;
   const physical = formatOf(entry) === 'physical';
@@ -78,16 +65,21 @@ function routeFor(entry) {
 }
 
 export function classifyTitle(title, providers) {
-  const entries = entriesFrom(providers.filter(provider => provider.ok && provider.searchable))
-    .filter(entry => formatOf(entry) !== 'audio' && matchesTitle(title, entry.book.title))
+  const matching = entriesFrom(providers.filter(provider => provider.ok && provider.searchable))
+    .filter(entry => formatOf(entry) !== 'audio' && matchesBookTitle(title, entry.book.title))
     .map(entry => ({ ...entry, route: routeFor(entry) }));
+  const entries = matching.filter(entry => !isSam(entry));
+  const sam = matching.filter(entry => isSam(entry) && entry.route === 'read').sort(compareEntries)[0];
+  const paid = sam && { ...sam, route: 'sam' };
   const first = (route) => entries.filter(entry => entry.route === route).sort(compareEntries)[0];
   const choices = [['read', 'now'], ['mutual', 'mutual'], ['visit', 'now'], ['reserve', 'reserve']];
   const incomplete = !providers.length || sourceIssues(providers).length > 0;
+  const result = { ...(paid && { paid }), ...(incomplete && { incomplete }) };
   for (const [route, category] of choices) {
     const entry = first(route);
-    if (entry) return { category, entry, incomplete };
+    if (entry) return { ...result, category, entry, incomplete };
   }
-  if (incomplete || first('check')) return { category: 'check', incomplete, matched: entries.length > 0 };
+  if (incomplete || first('check')) return { ...result, category: 'check', incomplete, matched: entries.length > 0 };
+  if (paid) return { ...result, category: 'sam' };
   return { category: 'unavailable', matched: entries.length > 0 };
 }

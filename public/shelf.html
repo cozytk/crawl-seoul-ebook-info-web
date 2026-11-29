@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#f7f8fa" />
     <title>내 목록 — 서울의 서재</title>
     <link rel="icon" href="/favicon.ico" />
-    <link rel="stylesheet" href="/styles.css?v=20261129" />
-    <link rel="stylesheet" href="/shelf.css?v=20261129" />
+    <link rel="stylesheet" href="/styles.css?v=20261129-tabs" />
+    <link rel="stylesheet" href="/shelf.css?v=20261129-tabs" />
   </head>
   <body>
     <a class="skip-link" href="#shelf-title">책 등록으로 건너뛰기</a>
@@ -18,8 +18,8 @@
           <strong>서울의 서재</strong><span class="brand-caption">도서 통합검색</span>
         </a>
         <nav class="header-actions" aria-label="주 메뉴">
-          <a href="/" class="button button-quiet">책 검색</a>
-          <a href="/shelf" class="button shelf-nav" aria-current="page">내 목록</a>
+          <a href="/" class="button shelf-nav" aria-current="page">내 목록</a>
+          <a href="/search" class="button button-quiet">책 검색</a>
         </nav>
       </div>
     </header>
@@ -78,7 +78,12 @@
           <div class="shelf-lane-heading"><h3 id="shelf-check">확인 중이거나 확인이 필요한 책</h3><span class="shelf-lane-count"></span></div>
           <ul class="shelf-books"></ul>
         </section>
-        <p class="shelf-note">목록은 이 브라우저에 저장됩니다. 대출·예약·구독 이용 조건은 각 서비스에서 확인하세요.</p>
+        <section class="shelf-lane shelf-sam" data-category="sam" aria-labelledby="shelf-sam" hidden>
+          <div class="shelf-lane-heading"><h3 id="shelf-sam">교보 SAM 유료 옵션</h3><span class="shelf-lane-count"></span></div>
+          <p class="shelf-sam-note">도서별 이용권과 가격은 교보문고에서 확인할 수 있어요.</p>
+          <ul class="shelf-books"></ul>
+        </section>
+        <p class="shelf-note">목록과 조회 결과는 이 브라우저에 저장됩니다. 최신 상태는 ‘전체 새로 확인’으로 확인하세요.</p>
       </section>
       <noscript><p class="search-warning">내 목록을 사용하려면 자바스크립트를 켜 주세요.</p></noscript>
     </main>

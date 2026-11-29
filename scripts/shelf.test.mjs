@@ -28,6 +28,19 @@ test('immediate reading takes priority, followed by mutual loan, on-site loan an
   assert.equal(classifyTitle('테오', [reserve, mutual, visit, read]).entry.route, 'read');
 });
 
+test('Millie is the first reading option and SAM is a separate paid alternative', () => {
+  const subscription = provider([book('borrow_now')], { isExternalProvider: true });
+  const millie = { ...subscription, providerId: 'millie', providerName: '밀리의서재' };
+  const sam = { ...subscription, providerId: 'kyobo-sam', providerName: '교보문고 SAM' };
+  const crema = { ...subscription, providerId: 'yes24-cremaclub', providerName: 'YES24 크레마클럽' };
+  const reserve = provider([book('reserve', { decision: { state: 'reserve', reason: 'reservation_action_available' } })]);
+  const result = classifyTitle('테오', [sam, crema, millie]);
+  assert.equal(result.entry.provider.providerId, 'millie');
+  assert.equal(result.paid.provider.providerId, 'kyobo-sam');
+  assert.equal(classifyTitle('테오', [sam, reserve]).category, 'reserve');
+  assert.equal(classifyTitle('테오', [sam]).category, 'sam');
+});
+
 test('a catalogue subtitle matches, but a sequel, commentary, or audiobook does not match the requested book', () => {
   const exact = book('borrow_now', { title: '테오 : 앨런 레비 장편소설' });
   const other = [

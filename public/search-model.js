@@ -19,6 +19,18 @@ export function titleKey(title) {
   return (title || '제목 미확인').normalize('NFKC').toLocaleLowerCase('ko').replace(/[\s\p{P}]/gu, '');
 }
 
+export function matchesBookTitle(title, candidate) {
+  if (!candidate) return false;
+  if (titleKey(title) === titleKey(candidate)) return true;
+  // Exact titles can include a catalogue subtitle or an ordinary edition label.
+  const edition = candidate.replace(/^\s*(?:\[전자책\]|\(큰글자도서\))\s*/i, '')
+    .replace(/\s*[([](?:개정판|큰글자책|큰글자도서)[)\]]\s*/g, ' ');
+  if (titleKey(title) === titleKey(edition)) return true;
+  const [main, subtitle] = edition.split(/[:：=]/);
+  return Boolean(subtitle && !/^\s*(?:제?\s*\d+(?:\s*[권편부]|\s*$)|[상중하](?:\s|$))/.test(subtitle) &&
+    titleKey(title) === titleKey(main));
+}
+
 export function filterEntries(entries, filters, ignore = '') {
   return entries.filter(entry =>
     (ignore === 'format' || filters.format === 'all' || formatOf(entry) === filters.format) &&
@@ -27,10 +39,16 @@ export function filterEntries(entries, filters, ignore = '') {
   );
 }
 
+export function isSam(entry) {
+  return entry.provider.providerId === 'kyobo-sam';
+}
+
 export function compareEntries(a, b) {
   const stateRank = entry => ({ borrow_now: 0, reserve: 1, unknown: 2, unavailable: 3 })[entry.book.decision?.state] ?? 2;
   const rank = entry => entry.provider.isExternalProvider ? 0 : formatOf(entry) === 'physical' ? 3 : entry.book.decision?.reason === 'library_subscription_provider_listed' ? 2 : 1;
-  return stateRank(a) - stateRank(b) || rank(a) - rank(b) ||
+  return Number(isSam(a)) - Number(isSam(b)) || stateRank(a) - stateRank(b) ||
+    Number(b.provider.providerId === 'millie') - Number(a.provider.providerId === 'millie') || rank(a) - rank(b) ||
+    Number(formatOf(a) === 'audio') - Number(formatOf(b) === 'audio') ||
     Number(Boolean(b.book.isPreferredDaejo)) - Number(Boolean(a.book.isPreferredDaejo)) ||
     Number(Boolean(a.book.isLargePrint)) - Number(Boolean(b.book.isLargePrint)) ||
     (b.book.availableCount || 0) - (a.book.availableCount || 0) ||
@@ -59,9 +77,10 @@ export function groupEntries(entries, sort = 'relevance', query = '') {
   );
 }
 
-export function bestEntry(entries) {
-  const candidates = entries.filter(e => isStrong(e) && ['borrow_now', 'reserve'].includes(e.book.decision?.state));
-  // Prefer the searched title before sequels or related works that happen to be available.
+export function bestEntry(entries, query) {
+  const candidates = entries.filter(e => !isSam(e) && isStrong(e) && ['borrow_now', 'reserve'].includes(e.book.decision?.state));
+  const matchingTitles = candidates.filter(entry => matchesBookTitle(query, entry.book.title));
+  if (matchingTitles.length) return matchingTitles.sort(compareEntries)[0];
   return candidates.sort((a, b) => (b.book.titleMatchScore || 0) - (a.book.titleMatchScore || 0) || compareEntries(a, b))[0] || null;
 }
 
@@ -125,6 +144,7 @@ export function searchViewURL(value, { query, filters, sort }) {
 export function stateLabel(entry) {
   const state = entry.book.decision?.state;
   if (state === 'borrow_now') {
+    if (isSam(entry)) return '유료 이용권 필요';
     return entry.provider.isExternalProvider || entry.book.decision?.reason === 'library_subscription_provider_listed'
       ? '바로 읽기 가능' : '대출 가능';
   }

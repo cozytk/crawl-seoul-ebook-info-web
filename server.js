@@ -95,8 +95,15 @@ const INVALID_CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
 
 const searchRateLimitBuckets = new Map();
 
-app.use(express.static(path.join(__dirname, "public")));
-app.get("/shelf", (_, res) => res.sendFile(path.join(__dirname, "public", "shelf.html")));
+const publicDir = path.join(__dirname, "public");
+app.get(["/", "/index.html"], (req, res) => {
+  const url = new URL(req.originalUrl, "http://localhost");
+  if (url.searchParams.has("q")) return res.redirect(`/search${url.search}`);
+  return res.sendFile(path.join(publicDir, "shelf.html"));
+});
+app.get("/search", (_, res) => res.sendFile(path.join(publicDir, "index.html")));
+app.get("/shelf", (_, res) => res.sendFile(path.join(publicDir, "shelf.html")));
+app.use(express.static(publicDir));
 
 app.get("/api/config/providers", (_, res) => {
   res.json({

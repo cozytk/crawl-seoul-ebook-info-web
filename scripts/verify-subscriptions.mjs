@@ -37,7 +37,7 @@ try {
           libraryResults.map((result) => event('provider', result)).join('') + event('done', { libraryResults }) });
       });
     }
-    await page.goto(baseURL);
+    await page.goto(new URL('/search', baseURL).href);
     await expect(page.locator('#source-count')).toHaveText(String(providers.length));
     await expect(page.locator('#subscription-count')).toHaveText('3곳');
     await page.locator('#q').fill(query);
@@ -48,8 +48,9 @@ try {
     await expect(exactCard().locator('.location-name')).toHaveText('교보문고 SAM');
     await expect(exactCard().locator('.subscription-plans')).toHaveText('SAM 프리미엄');
     await expect(exactCard().locator('.location-detail')).toContainText('김호연');
-    await expect(page.locator('#recommendation')).toContainText('SAM 프리미엄');
-    await expect(page.locator('#recommendation')).toContainText('김호연');
+    await expect(page.locator('#sam-results')).toContainText('교보 SAM 유료 옵션');
+    await expect(exactCard().locator('.availability')).toHaveText('유료 이용권 필요');
+    await expect(page.locator('#recommendation')).toBeHidden();
     await page.screenshot({ path: `test-results/sam-${live ? 'live' : 'fixture'}-${width}.png`, fullPage: true });
 
     await page.locator('#provider-filter').selectOption('yes24-cremaclub');
