@@ -10,7 +10,7 @@ const lee = { title: '바이브', author: '이하영', isbn: '9788935704330' };
 const row = (book, index, category = '국내도서') => `
 <li class="prod_item">
   <a class="prod_info"><span class="prod_category">[${category}]</span><span id="cmdtName_${index}">${book.title}</span></a>
-  <div class="prod_thumb_box"><img data-kbbfn-bid="${book.isbn || ''}"></div>
+  <div class="prod_thumb_box"><img data-kbbfn-bid="${book.barcode || book.isbn || ''}"></div>
   <div class="prod_author_info">
     <a class="author">${book.author}</a><span class="type">저자(글)</span>
     <a class="author">홍지수</a><span class="type">번역</span>
@@ -20,13 +20,15 @@ const row = (book, index, category = '국내도서') => `
 
 test('catalogue suggestions rank exact titles first and retain both authors', () => {
   const books = [
-    { title: '바이브 코딩', author: '개발자' }, grant, lee, { ...grant, isbn: '' }, { title: 'AI 개발', author: '개발자' }
+    { title: '바이브 코딩', author: '개발자', barcode: '480D260887770' }, grant, lee, { ...grant, isbn: '' }, { title: 'AI 개발', author: '개발자' }
   ];
   const html = `<input id="targetHidden" value="total"><input name="totalNumber" value="5">
     <ul id="shopData_list">${books.map((book, index) => row(book, index)).join('')}</ul>`;
   const choices = parseBookSuggestions(html, '바이브');
   assert.deepEqual(choices.map(item => item.author), ['애덤 그랜트', '이하영', '개발자']);
   assert.equal(choices[0].isbn, grant.isbn);
+  assert.deepEqual(choices.map(item => item.coverImageURL), [grant.isbn, lee.isbn, '480D260887770'].map(barcode =>
+    `https://contents.kyobobook.co.kr/sih/fit-in/200x0/pdt/${barcode}.jpg`));
   assert.throws(() => parseBookSuggestions('<html>Temporary error</html>', '바이브'));
 });
 

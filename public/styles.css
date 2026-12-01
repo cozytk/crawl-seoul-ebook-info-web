@@ -59,11 +59,14 @@ svg { width: 20px; height: 20px; flex-shrink: 0; stroke: currentColor; stroke-wi
 .book-picker { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); overflow: hidden; }
 .book-picker-status { padding: 9px 12px; font-size: 13px; color: var(--secondary); }
 .book-options { margin: 0; padding: 0; list-style: none; }
-.book-options button { width: 100%; min-height: 44px; padding: 8px 12px; display: grid; gap: 2px; text-align: left; border-top: 1px solid var(--line); }
+.book-options button { width: 100%; padding: 8px 12px; display: flex; align-items: center; gap: 12px; text-align: left; border-top: 1px solid var(--line); }
 .book-options button:hover, .book-options button:focus-visible { background: var(--blue-wash); }
 .book-options button:focus-visible, .book-picker-fallback:focus-visible { outline-offset: -3px; }
+.book-options .book-option-cover { width: 36px; height: 52px; }
+.book-options .book-option-cover img { object-fit: contain; }
+.book-option-info { display: grid; min-width: 0; gap: 2px; }
 .book-options strong { font-size: 14px; }
-.book-options span { font-size: 12px; color: var(--secondary); }
+.book-option-credit { font-size: 12px; color: var(--secondary); }
 .book-picker .book-picker-fallback { display: block; width: 100%; text-align: left; padding-inline: 12px; border-top: 1px solid var(--line); }
 .main-shell { max-width: 1184px; padding: 0 32px; margin: 0 auto; min-height: calc(100svh - 180px); }
 .search-section { padding: 48px 0 30px; }

@@ -32,12 +32,29 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
     for (const book of books) {
       const li = document.createElement('li');
       const button = document.createElement('button');
+      const cover = document.createElement('span');
+      cover.className = 'book-cover book-option-cover';
+      cover.setAttribute('aria-hidden', 'true');
+      if (book.coverImageURL) {
+        const image = document.createElement('img');
+        image.alt = '';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.referrerPolicy = 'no-referrer';
+        image.addEventListener('error', () => image.remove(), { once: true });
+        image.src = book.coverImageURL;
+        cover.append(image);
+      }
+      const info = document.createElement('span');
+      info.className = 'book-option-info';
       const title = document.createElement('strong');
       const credit = document.createElement('span');
+      credit.className = 'book-option-credit';
       title.textContent = book.title;
       credit.textContent = [book.author, book.publisher].filter(Boolean).join(' · ');
       button.type = 'button';
-      button.append(title, credit);
+      info.append(title, credit);
+      button.append(cover, info);
       button.addEventListener('click', () => {
         close();
         input.focus({ preventScroll: true });
@@ -69,7 +86,7 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
       const data = await response.json();
       const books = data.books.flatMap(book => {
         const selection = normalizeBookSelection(book);
-        return selection ? [{ ...selection, publisher: book.publisher }] : [];
+        return selection ? [{ ...selection, publisher: book.publisher, coverImageURL: book.coverImageURL }] : [];
       });
       if (controller.signal.aborted) return;
       known.set(query, books);
