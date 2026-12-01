@@ -42,6 +42,7 @@ try {
     await expect(page.locator('#subscription-count')).toHaveText('3곳');
     await page.locator('#q').fill(query);
     await page.locator('#search-form').evaluate((form) => form.requestSubmit());
+    await page.getByRole('button', { name: `‘${query}’ 키워드로 검색` }).click();
     await expect(page.locator('#progress-label')).toContainText('확인 완료', { timeout: 45000 });
     const exactCard = () => page.locator('.book-card').filter({ has: page.getByRole('heading', { name: query, exact: true }) });
     await page.locator('#provider-filter').selectOption('kyobo-sam');

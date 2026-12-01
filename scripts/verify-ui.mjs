@@ -54,6 +54,7 @@ try {
     const search = async () => {
       await page.locator("#q").fill(query);
       await page.locator("#search-form").evaluate((form) => form.requestSubmit());
+      await page.getByRole('button', { name: `‘${query}’ 키워드로 검색` }).click();
       await expect(page.locator("#progress-label")).toContainText("확인 완료", { timeout: 45000 });
     };
     await search();

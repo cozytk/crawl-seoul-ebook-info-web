@@ -1,7 +1,9 @@
 import express from "express";
 import { collectSearchPages } from "./lib/search-pagination.js";
 import { withProviderRetry } from "./lib/provider-retry.js";
-import { createSearchRouter } from "./lib/search-runtime.js";
+import { createProviderSearchStore, createSearchRouter, searchClientKey } from "./lib/search-runtime.js";
+import { parseBookSuggestions } from "./lib/book-suggestions.js";
+import { normalizeIsbn } from "./public/book-identity.js";
 import { parseSamSearchPage, parseCremaClubSearchPage } from "./lib/subscription-catalogs.js";
 import { load } from "cheerio";
 import iconv from "iconv-lite";
@@ -94,6 +96,13 @@ const RATE_LIMIT_MAX_REQUESTS = Number(process.env.RATE_LIMIT_MAX_REQUESTS || 20
 const INVALID_CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
 
 const searchRateLimitBuckets = new Map();
+const suggestionStore = createProviderSearchStore(async (_, query, { signal }) => {
+  const url = new URL("https://search.kyobobook.co.kr/search");
+  url.searchParams.set("keyword", query);
+  const response = await fetch(url, { headers: queryHeaders, signal: AbortSignal.any([signal, AbortSignal.timeout(5500)]) });
+  assertProviderResponse(response);
+  return { ok: true, searchable: true, books: parseBookSuggestions(await response.text(), query) };
+}, { ttlMs: 600_000, maxEntries: 200 });
 
 const publicDir = path.join(__dirname, "public");
 app.get(["/", "/index.html"], (req, res) => {
@@ -104,6 +113,22 @@ app.get(["/", "/index.html"], (req, res) => {
 app.get("/search", (_, res) => res.sendFile(path.join(publicDir, "index.html")));
 app.get("/shelf", (_, res) => res.sendFile(path.join(publicDir, "shelf.html")));
 app.use(express.static(publicDir));
+
+app.get("/api/books/suggestions", async (req, res) => {
+  const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const invalid = validateQuery(query);
+  if (invalid) return res.status(400).json({ error: invalid });
+  if (!/[\p{L}\p{N}]/u.test(query)) return res.json({ books: [] });
+  if (!consumeSearchRateLimit(`suggestions:${searchClientKey(req)}`)) return res.status(429).json({ error: "도서 후보 요청이 많습니다." });
+  const controller = new AbortController();
+  res.once("close", () => { if (!res.writableEnded) controller.abort(); });
+  try {
+    const result = await suggestionStore.get({ id: "kyobo-books" }, query, { signal: controller.signal });
+    if (!res.destroyed) res.json({ books: result.books });
+  } catch {
+    if (!res.destroyed) res.status(502).json({ error: "도서 후보를 불러오지 못했습니다." });
+  }
+});
 
 app.get("/api/config/providers", (_, res) => {
   res.json({
@@ -551,8 +576,10 @@ function parseBooksFromHtml(html, query, searchURL) {
       const previewOnclick = previewAnchor?.attr("onclick") || "";
       const coverImageURL = node.find("img[src]").first().attr("src") || null;
       const storeName = detectStoreName(node, text);
+      const author = compactText(node.find(".author, .book_author, .book-author, .writer, [itemprop=author]").first().text() ||
+        node.find("dt").filter((_, item) => /^(저자|지은이)\s*[:：]?$/.test(compactText($(item).text()))).first().next("dd").text());
       candidates.push({
-        title,
+        title, author,
         storeName,
         detailURL,
         detailOnclick,
@@ -621,7 +648,7 @@ function parseBooksFromSeoulPayload(payload) {
       const isSubscriptionContent = /구독형/.test(compactText(item?.contentsTypeDesc || ""));
 
       return {
-        title,
+        title, author, publisher, isbn: normalizeIsbn(item?.isbn || item?.isbn13),
         storeName: compactText(item?.contentsTypeDesc || ""),
         detailURL,
         detailOnclick: "",
@@ -702,7 +729,7 @@ function parseBooksFromEcoPayload(payload, query, provider) {
           : null;
 
       return {
-        title,
+        title, author, publisher, isbn: normalizeIsbn(item?.isbn || item?.isbn13),
         storeName: compactText(item?.ownerName || item?.ownerCode || "") + (isSubscriptionContent ? " · 구독형" : ""),
         contentType: item?.contentType || "EB",
         detailURL,
@@ -758,7 +785,7 @@ function parseBooksFromMilliePayload(payload, query) {
       const rawStatusText = statusTextParts.join(" / ");
 
       return {
-        title,
+        title, author, isbn: normalizeIsbn(item?.isbn || item?.isbn13),
         storeName: `밀리의서재 · ${contentKind.label}`,
         contentKind: contentKind.id,
         contentKindLabel: contentKind.label,
@@ -822,8 +849,10 @@ function parseBooksFromEunpyeongHtml(html, searchURL) {
     const serviceAvailability = getEunpyeongLibraryServiceAvailability(localLibraryName);
     const callNo = node.find(".info02 p").first().clone();
     callNo.find("button").remove();
+    const metadata = node.find(".info01 .kor p");
     return {
-      title, storeName: `${localLibraryName} · 실물도서`, detailURL: detailURL.toString(),
+      title, author: compactText(metadata.eq(0).text()), publisher: compactText(metadata.eq(1).text()), isbn: normalizeIsbn(isbn),
+      storeName: `${localLibraryName} · 실물도서`, detailURL: detailURL.toString(),
       coverImageURL: node.find(".book-img img").attr("src") || null,
       holdingsCount: 1, availableCount: isAvailable ? 1 : 0, loanedCount: isAvailable ? 0 : null, reservationCount,
       localLibraryAccess: true, localLibraryName, localShelfLocation, localLoanStatus, localReturnPlanDate,

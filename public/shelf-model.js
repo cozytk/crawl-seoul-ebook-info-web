@@ -1,4 +1,5 @@
 import { compareEntries, entriesFrom, formatOf, isSam, matchesBookTitle, sourceIssues, titleKey } from './search-model.js';
+import { authorKey, bookIdentity, normalizeBookSelection } from './book-identity.js';
 
 export const SHELF_KEY = 'seoul-library:shelf';
 export const initialTitles = [
@@ -6,13 +7,37 @@ export const initialTitles = [
   '오직 행동만이 삶을 바꾼다', '경계로 지은 집', '시추에이티드', '과학적으로 옳다는 착각', '사랑에 빠진 철학자들'
 ];
 
+export const shelfBook = value => typeof value === 'string' ? { title: value } : value;
+export const shelfBookKey = value => {
+  const { title, author } = shelfBook(value);
+  return author ? `${titleKey(title)}:${authorKey(author)}` : titleKey(title);
+};
+
 export function registerTitles(current, lines) {
   const titles = [...current];
-  const seen = new Set(titles.map(titleKey));
+  const seen = new Set(titles.map(shelfBookKey));
   let added = 0;
+  let updated = 0;
   let duplicates = 0;
   const invalid = [];
   for (const line of lines) {
+    if (typeof line !== 'string') {
+      const book = normalizeBookSelection(line);
+      if (!book) continue;
+      const key = shelfBookKey(book);
+      if (seen.has(key)) { duplicates += 1; continue; }
+      const index = titles.findIndex(item => typeof item === 'string' && titleKey(item) === titleKey(book.title));
+      if (index >= 0) {
+        seen.delete(shelfBookKey(titles[index]));
+        titles[index] = book;
+        updated += 1;
+      } else {
+        titles.push(book);
+        added += 1;
+      }
+      seen.add(key);
+      continue;
+    }
     const title = line.normalize('NFC').trim().replace(/\s+/g, ' ');
     if (!title) continue;
     if (title.length > 80 || !/[\p{L}\p{N}]/u.test(title) || /[\u0000-\u001f\u007f]/.test(line.trim())) {
@@ -20,7 +45,7 @@ export function registerTitles(current, lines) {
       continue;
     }
     const key = titleKey(title);
-    if (seen.has(key)) {
+    if (seen.has(key) || titles.some(item => titleKey(shelfBook(item).title) === key)) {
       duplicates += 1;
       continue;
     }
@@ -28,7 +53,7 @@ export function registerTitles(current, lines) {
     titles.push(title);
     added += 1;
   }
-  return { titles, added, duplicates, invalid };
+  return { titles, added, updated, duplicates, invalid };
 }
 
 export function loadShelf() {
@@ -36,7 +61,7 @@ export function loadShelf() {
     const saved = localStorage.getItem(SHELF_KEY);
     if (saved !== null) {
       const titles = JSON.parse(saved);
-      if (Array.isArray(titles)) return registerTitles([], titles.filter(title => typeof title === 'string')).titles;
+      if (Array.isArray(titles)) return registerTitles([], titles).titles;
     }
   } catch { /* The list can still be used in the current tab. */ }
   return [...initialTitles];
@@ -64,9 +89,12 @@ function routeFor(entry) {
   return book.decision?.state === 'unavailable' ? 'unavailable' : 'check';
 }
 
-export function classifyTitle(title, providers) {
-  const matching = entriesFrom(providers.filter(provider => provider.ok && provider.searchable))
-    .filter(entry => formatOf(entry) !== 'audio' && matchesBookTitle(title, entry.book.title))
+export function classifyTitle(value, providers) {
+  const selected = shelfBook(value);
+  const available = entriesFrom(providers.filter(provider => provider.ok && provider.searchable))
+    .filter(entry => formatOf(entry) !== 'audio');
+  const matching = available.filter(entry => selected.author
+    ? bookIdentity(selected, entry.book) === 'match' : matchesBookTitle(selected.title, entry.book.title))
     .map(entry => ({ ...entry, route: routeFor(entry) }));
   const entries = matching.filter(entry => !isSam(entry));
   const sam = matching.filter(entry => isSam(entry) && entry.route === 'read').sort(compareEntries)[0];
@@ -79,7 +107,8 @@ export function classifyTitle(title, providers) {
     const entry = first(route);
     if (entry) return { ...result, category, entry, incomplete };
   }
-  if (incomplete || first('check')) return { ...result, category: 'check', incomplete, matched: entries.length > 0 };
+  const identityUnverified = Boolean(selected.author && available.some(entry => bookIdentity(selected, entry.book) === 'unknown'));
+  if (incomplete || first('check') || identityUnverified) return { ...result, category: 'check', incomplete, identityUnverified, matched: entries.length > 0 };
   if (paid) return { ...result, category: 'sam' };
   return { category: 'unavailable', matched: entries.length > 0 };
 }

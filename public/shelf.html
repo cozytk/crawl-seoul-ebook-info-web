@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f7f8fa" />
     <title>내 목록 — 서울의 서재</title>
     <link rel="icon" href="/favicon.ico" />
-    <link rel="stylesheet" href="/styles.css?v=20261129-tabs" />
+    <link rel="stylesheet" href="/styles.css?v=20261201-books" />
     <link rel="stylesheet" href="/shelf.css?v=20261129-tabs" />
   </head>
   <body>
@@ -36,6 +36,7 @@
             <button type="submit" class="button button-primary">책 추가</button>
           </div>
         </form>
+        <div id="book-picker" class="book-picker" hidden></div>
         <details id="shelf-bulk">
           <summary>여러 권 한 번에 추가</summary>
           <form id="shelf-bulk-form">
@@ -53,7 +54,7 @@
       <section aria-labelledby="shelf-results">
         <div class="shelf-results-heading">
           <div><h2 id="shelf-results">이용 상태 <span id="shelf-count"></span></h2><p id="shelf-progress" role="status"></p></div>
-          <button id="shelf-refresh" class="button shelf-refresh" type="button">전체 새로 확인</button>
+          <button id="shelf-refresh" class="button shelf-refresh" type="button" disabled>전체 새로 확인</button>
         </div>
         <p id="shelf-empty" class="shelf-empty" hidden>아직 등록한 책이 없어요. 위에서 읽고 싶은 책을 추가해 보세요.</p>
         <div class="shelf-grid">

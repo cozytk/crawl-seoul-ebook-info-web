@@ -1,6 +1,8 @@
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, isSam, previewEntries, sourceIssues, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
 import { loadShelf, registerTitles, saveShelf } from './shelf-model.js';
 import { formatCheckedAt, hasSearchResults, readSearchCache, writeSearchCache } from './search-cache.js';
+import { authorKey, bookIdentity, normalizeBookSelection, titleKey } from './book-identity.js';
+import { mountBookPicker } from './book-picker.js';
 
 const $ = selector => document.querySelector(selector);
 const icons = {
@@ -13,7 +15,7 @@ const icons = {
 const formatLabels = { ebook: '전자책', audio: '오디오북', physical: '실물도서' };
 const defaults = () => ({ format: 'all', status: 'all', provider: 'all' });
 const state = {
-  query: '', providers: [], config: [], total: 0, loading: false, complete: false,
+  query: '', selection: null, providers: [], config: [], total: 0, loading: false, complete: false,
   error: '', stopped: false, filters: defaults(), sort: 'relevance', limit: 10, samLimit: 10,
   expanded: new Set(), requestId: 0, controller: null, searchedAt: '', fromStorage: false, retrying: new Set()
 };
@@ -58,9 +60,10 @@ function link(text, url, className = '', accessibleName = '') {
 }
 function announce(message) { $('#announcement').textContent = message; }
 
-function saveTitle(title) {
-  const result = registerTitles(loadShelf(), [title]);
-  const saved = result.added && saveShelf(result.titles);
+function saveTitle(book) {
+  const title = typeof book === 'string' ? book : `${book.title} · ${book.author}`;
+  const result = registerTitles(loadShelf(), [book]);
+  const saved = (result.added || result.updated) && saveShelf(result.titles);
   const feedback = $('#save-search-feedback');
   feedback.replaceChildren(
     document.createTextNode(saved ? `‘${title}’을(를) 담았어요. ` : result.duplicates ? '이미 담아둔 책이에요. ' : '책을 담지 못했어요. 제목과 브라우저 저장 설정을 확인해 주세요. '),
@@ -78,12 +81,13 @@ function linkToShelf() {
 function readRecent() {
   try {
     const items = JSON.parse(localStorage.getItem('seoul-library:recent') || '[]');
-    return Array.isArray(items) ? items.filter(x => typeof x === 'string' && x.length <= 80).slice(0, 4) : [];
+    return Array.isArray(items) ? items.map(item => typeof item === 'string' && item.length <= 80 ? item : normalizeBookSelection(item)).filter(Boolean).slice(0, 4) : [];
   } catch { return []; }
 }
-function saveRecent(query) {
-  if (query.length > 80) return;
-  recent = [query, ...recent.filter(x => x !== query)].slice(0, 4);
+const recentKey = book => typeof book === 'string' ? titleKey(book) : `${titleKey(book.title)}:${authorKey(book.author)}`;
+
+function saveRecent(book) {
+  recent = [book, ...recent.filter(item => recentKey(item) !== recentKey(book))].slice(0, 4);
   try { localStorage.setItem('seoul-library:recent', JSON.stringify(recent)); } catch { /* Search works without storage. */ }
   renderSuggestions();
 }
@@ -91,8 +95,10 @@ function renderSuggestions() {
   const container = $('#search-suggestions');
   container.replaceChildren(el('span', 'suggestions-label', recent.length ? '최근 검색' : '이런 책은 어때요'));
   const items = el('div', 'suggestion-items');
-  for (const query of (recent.length ? recent.slice(0, 3) : ['불편한 편의점', '소년이 온다', '쇳돌'])) {
-    items.append(button(query, '', () => { $('#q').value = query; search(query); }));
+  for (const item of (recent.length ? recent.slice(0, 3) : ['불편한 편의점', '소년이 온다', '쇳돌'])) {
+    const query = typeof item === 'string' ? item : item.title;
+    const selection = typeof item === 'string' ? null : item;
+    items.append(button(selection ? `${query} · ${selection.author}` : query, '', () => search(query, { selection })));
   }
   container.append(items);
   if (recent.length) container.append(button('지우기', 'history-clear', () => {
@@ -104,10 +110,10 @@ function renderSuggestions() {
   }));
 }
 
-$('#search-form').addEventListener('submit', event => {
-  event.preventDefault();
-  const query = $('#q').value.trim();
-  if (query) search(query);
+const picker = mountBookPicker({
+  input: $('#q'), form: $('#search-form'), panel: $('#book-picker'),
+  chooseBook: selection => search(selection.title, { selection }),
+  useQuery: query => search(query), queryLabel: '키워드로 검색'
 });
 $('#q').addEventListener('input', () => {
   $('#clear-search').hidden = !$('#q').value;
@@ -115,6 +121,7 @@ $('#q').addEventListener('input', () => {
   $('#q').removeAttribute('aria-invalid');
 });
 $('#clear-search').addEventListener('click', () => {
+  picker.close();
   $('#q').value = '';
   $('#clear-search').hidden = true;
   $('#query-error').hidden = true;
@@ -132,7 +139,7 @@ $('#cancel-search').addEventListener('click', () => {
   announce('검색을 중지했습니다. 도착한 결과는 계속 확인할 수 있습니다.');
   $('#q').focus();
 });
-$('#save-search-title').addEventListener('click', () => saveTitle(state.query));
+$('#save-search-title').addEventListener('click', () => saveTitle(state.selection || state.query));
 $('#refresh-search').addEventListener('click', () => search(state.query, { preserve: true, fresh: true }));
 $('#share-search').addEventListener('click', async () => {
   const url = searchViewURL(location.href, state);
@@ -180,13 +187,14 @@ for (const [control, list, limit] of [['#load-more', '#book-results', 'limit'], 
 window.addEventListener('popstate', () => {
   const view = readSearchView(location.href);
   const query = view.query;
+  picker.close();
   $('#q').value = query;
   if (query) search(query, { historyMode: 'none', view });
   else {
     state.requestId++;
     state.controller?.abort();
     state.controller = null;
-    Object.assign(state, { query: '', providers: [], loading: false, complete: false, error: '', stopped: false });
+    Object.assign(state, { query: '', selection: null, providers: [], loading: false, complete: false, error: '', stopped: false });
     $('#search-results').hidden = true;
     $('#welcome').hidden = false;
     document.body.classList.remove('has-query');
@@ -224,7 +232,7 @@ function retrySources(ids = incompleteProviderIds(state.config, state.providers)
   search(state.query, { preserve: true, providers: ids, fresh: true });
 }
 
-async function search(query, { historyMode = 'push', view, preserve = false, providers, fresh = false } = {}) {
+async function search(query, { historyMode = 'push', view, selection, preserve = false, providers, fresh = false } = {}) {
   query = query.trim();
   if (!query || query.length > 80 || /[\u0000-\u001F\u007F]/.test(query)) {
     $('#q').value = query;
@@ -236,6 +244,7 @@ async function search(query, { historyMode = 'push', view, preserve = false, pro
     return;
   }
   $('#query-error').hidden = true;
+  picker.close();
   $('#save-search-feedback').hidden = true;
   $('#q').removeAttribute('aria-invalid');
   state.controller?.abort();
@@ -243,7 +252,8 @@ async function search(query, { historyMode = 'push', view, preserve = false, pro
   const controller = new AbortController();
   const previous = { providers: state.providers.slice(), searchedAt: state.searchedAt, fromStorage: state.fromStorage };
   Object.assign(state, {
-    query, providers: preserve ? state.providers : [], loading: true, complete: false, error: '', stopped: false,
+    query, selection: view?.selection || selection || (preserve ? state.selection : null),
+    providers: preserve ? state.providers : [], loading: true, complete: false, error: '', stopped: false,
     filters: view?.filters || (preserve ? state.filters : defaults()),
     sort: view?.sort || (preserve ? state.sort : 'relevance'),
     total: state.config.length || state.total, limit: preserve ? state.limit : 10, samLimit: preserve ? state.samLimit : 10, controller,
@@ -261,13 +271,13 @@ async function search(query, { historyMode = 'push', view, preserve = false, pro
   $('#welcome').hidden = true;
   $('#search-results').hidden = false;
   document.body.classList.add('has-query');
-  document.title = `${query} 검색 — 서울의 서재`;
+  document.title = `${query}${state.selection ? ` · ${state.selection.author}` : ''} 검색 — 서울의 서재`;
   syncURL(historyMode);
-  saveRecent(query);
+  saveRecent(state.selection || query);
   render();
   try {
     if (!fresh) {
-      const cached = await readSearchCache(query);
+      const cached = await readSearchCache(query, Boolean(state.selection));
       if (requestId !== state.requestId) return;
       if (cached) {
         Object.assign(state, { providers: cached.libraryResults, searchedAt: cached.searchedAt, complete: true, fromStorage: true });
@@ -410,11 +420,15 @@ function render() {
   if ($('#sources-dialog').open) renderSources();
 }
 function renderResults() {
-  const entries = entriesFrom(state.providers);
+  const entries = entriesFrom(state.providers, state.selection);
+  const identityNote = $('#identity-note');
+  const unverified = state.selection && state.providers.some(provider => provider.books?.some(book => bookIdentity(state.selection, book) === 'unknown'));
+  identityNote.hidden = !unverified;
+  if (unverified) identityNote.textContent = '같은 제목으로 조회됐지만 저자나 ISBN을 확인할 수 없는 소장 정보가 있습니다.';
   for (const node of document.querySelectorAll('#format-filters [data-format]')) {
     const format = node.dataset.format;
     node.setAttribute('aria-pressed', String(state.filters.format === format));
-    node.querySelector('span').textContent = groupEntries(filterEntries(entries, { ...state.filters, format })).length;
+    node.querySelector('span').textContent = groupEntries(filterEntries(entries, { ...state.filters, format }), state.sort, state.query, state.selection).length;
   }
   $('#reset-filters').hidden = Object.values(state.filters).every(value => value === 'all');
   renderRecommendation(filterEntries(entries, state.filters));
@@ -422,7 +436,7 @@ function renderResults() {
 }
 function renderRecommendation(entries) {
   const container = $('#recommendation');
-  const candidate = bestEntry(entries, state.query);
+  const candidate = bestEntry(entries, state.query, state.selection);
   container.hidden = !candidate;
   if (!candidate) return;
   const { provider, book } = candidate;
@@ -445,14 +459,14 @@ function renderRecommendation(entries) {
   const action = link(label, book.detailURL || provider.searchURL, 'button button-primary', `${name}에서 ${book.title} ${available ? '이용' : '예약'}`);
   container.append(mark, copy, action);
 }
-function renderBooks(entries = entriesFrom(state.providers)) {
+function renderBooks(entries = entriesFrom(state.providers, state.selection)) {
   const filtered = filterEntries(entries, state.filters);
-  const groups = groupEntries(filtered.filter(entry => !isSam(entry)), state.sort, state.query);
-  const paidGroups = groupEntries(filtered.filter(isSam), state.sort, state.query);
+  const groups = groupEntries(filtered.filter(entry => !isSam(entry)), state.sort, state.query, state.selection);
+  const paidGroups = groupEntries(filtered.filter(isSam), state.sort, state.query, state.selection);
   const titleCount = new Set([...groups, ...paidGroups].map(group => group.key)).size;
   const activeFilter = Object.values(state.filters).some(value => value !== 'all');
   $('#results-title').textContent = `‘${state.query}’ 검색 결과`;
-  $('#result-meta').textContent = `${titleCount}개 제목 · ${filtered.length}개 소장·구독 정보${activeFilter ? ' · 필터 적용 중' : ''}`;
+  $('#result-meta').textContent = `${state.selection ? `${state.selection.author} · ` : ''}${titleCount}개 제목 · ${filtered.length}개 소장·구독 정보${activeFilter ? ' · 필터 적용 중' : ''}`;
   $('#filter-result-count').textContent = `${titleCount}개 제목`;
   $('#filter-bar').hidden = !entries.length;
   $('.sort-label').hidden = !entries.length;
@@ -474,8 +488,8 @@ function renderBooks(entries = entriesFrom(state.providers)) {
       empty.append(svg('search'));
       const incompleteIds = incompleteProviderIds(state.config, state.providers, state.filters);
       const incomplete = incompleteIds.length || (!state.config.length && (state.error || state.stopped));
-      empty.append(el('h3', '', state.loading ? '이 조건의 검색처를 살펴보고 있어요' : incomplete ? activeFilter ? '이 조건의 검색처를 확인하지 못했어요' : '아직 책이 없는지 확정할 수 없어요' : activeFilter ? '선택한 조건에 맞는 책이 없어요' : '이 검색어로 찾은 책이 없어요'));
-      empty.append(el('p', '', state.loading ? '도착하는 검색 결과부터 보여드릴게요.' : incomplete ? '연결되지 않은 검색처에 책이 있을 수 있어요. 해당 검색처만 다시 확인할 수 있습니다.' : activeFilter ? '다른 이용 상태나 검색처를 선택해 보세요.' : '제목의 띄어쓰기를 바꾸거나, 핵심 단어만 입력해 보세요.'));
+      empty.append(el('h3', '', state.loading ? '이 조건의 검색처를 살펴보고 있어요' : incomplete ? activeFilter ? '이 조건의 검색처를 확인하지 못했어요' : '아직 책이 없는지 확정할 수 없어요' : activeFilter ? '선택한 조건에 맞는 책이 없어요' : state.selection ? '선택한 도서의 소장·구독 정보를 찾지 못했어요' : '이 검색어로 찾은 책이 없어요'));
+      empty.append(el('p', '', state.loading ? '도착하는 검색 결과부터 보여드릴게요.' : incomplete ? '연결되지 않은 검색처에 책이 있을 수 있어요. 해당 검색처만 다시 확인할 수 있습니다.' : activeFilter ? '다른 이용 상태나 검색처를 선택해 보세요.' : state.selection ? '다른 책을 보려면 제목을 다시 입력하고 후보를 선택하세요.' : '제목의 띄어쓰기를 바꾸거나, 핵심 단어만 입력해 보세요.'));
       const actions = el('div', 'empty-actions');
       if (incompleteIds.length && !state.loading) {
         actions.append(button('확인 못한 검색처 다시 확인', 'button button-primary', () => retrySources(incompleteIds)));
@@ -544,7 +558,7 @@ function renderBook(group, paid) {
   const heading = el('div', 'book-heading');
   const tags = el('div', 'book-labels');
   if (group.entries.some(e => e.book.isExactTitleMatch)) tags.append(el('span', 'tag tag-exact', '제목 일치'));
-  if (!group.strong) tags.append(el('span', 'tag tag-weak', '관련 검색 결과'));
+  if (!group.strong && !state.selection) tags.append(el('span', 'tag tag-weak', '관련 검색 결과'));
   for (const format of new Set(group.entries.map(formatOf))) tags.append(el('span', 'tag', formatLabels[format]));
   if (group.entries.some(e => e.book.isLargePrint)) tags.append(el('span', 'tag', '큰글자책'));
   heading.append(tags, el('h3', '', group.title));
@@ -555,7 +569,7 @@ function renderBook(group, paid) {
   if (count && !paid) summary.append(document.createTextNode(' · '), el('strong', '', `${count}개 바로 이용 가능`));
   heading.append(summary);
   const save = button('담기', 'button shelf-save-book', () => {
-    if (saveTitle(group.title)) {
+    if (saveTitle(state.selection || group.title)) {
       save.textContent = '담음';
       save.setAttribute('aria-label', `${group.title} 내 목록에 담음`);
     }

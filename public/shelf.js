@@ -1,6 +1,6 @@
-import { classifyTitle, loadShelf, registerTitles, saveShelf, SHELF_KEY } from './shelf-model.js';
-import { titleKey } from './search-model.js';
+import { classifyTitle, loadShelf, registerTitles, saveShelf, shelfBook, shelfBookKey, SHELF_KEY } from './shelf-model.js';
 import { formatCheckedAt, hasSearchResults, readSearchCache, writeSearchCache } from './search-cache.js';
+import { mountBookPicker } from './book-picker.js';
 
 const $ = (selector) => document.querySelector(selector);
 const lanes = [...document.querySelectorAll('[data-category]')];
@@ -34,22 +34,24 @@ function persist() {
 function register(lines, field) {
   const update = registerTitles(titles, lines);
   const messages = [];
-  if (update.added) {
-    const added = update.titles.slice(titles.length);
-    titles = update.titles;
-    messages.push(`${added.length}권을 담았어요.${persist()}`);
-    enqueue(added);
+  if (update.added || update.updated) {
+    applyTitles(update.titles);
+    const saved = persist();
+    if (update.added) messages.push(`${update.added}권을 담았어요.`);
+    if (update.updated) messages.push('목록의 도서에 저자 정보를 추가했어요.');
+    if (saved) messages.push(saved.trim());
   }
   if (update.duplicates) messages.push(`이미 담은 제목 ${update.duplicates}개는 건너뛰었어요.`);
   if (update.invalid.length) messages.push('등록하지 못한 제목은 글자나 숫자를 포함해 80자 이하로 입력해 주세요.');
   feedback(messages.join(' ') || '책 제목을 입력해 주세요.');
-  if (update.added || update.duplicates || field === bulk) field.value = update.invalid.join('\n');
+  if (update.added || update.updated || update.duplicates || field === bulk) field.value = update.invalid.join('\n');
   field.focus();
 }
 
-$('#shelf-add').addEventListener('submit', (event) => {
-  event.preventDefault();
-  register([input.value], input);
+const picker = mountBookPicker({
+  input, form: $('#shelf-add'), panel: $('#book-picker'),
+  chooseBook: book => register([book], input),
+  useQuery: title => register([title], input), queryLabel: '제목으로만 등록'
 });
 $('#shelf-bulk-form').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -59,6 +61,7 @@ input.addEventListener('paste', (event) => {
   const value = event.clipboardData?.getData('text') || '';
   if (value.trim().split(/\r?\n|\r/).length < 2) return;
   event.preventDefault();
+  picker.close();
   $('#shelf-bulk').open = true;
   bulk.value = [bulk.value, value.trim()].filter(Boolean).join('\n');
   bulk.focus();
@@ -67,24 +70,26 @@ $('#shelf-bulk').addEventListener('toggle', () => {
   if ($('#shelf-bulk').open) bulk.focus();
 });
 
-function remove(title) {
-  const index = titles.indexOf(title);
-  removed = { title, index };
+function remove(book) {
+  const key = shelfBookKey(book);
+  const index = titles.findIndex(item => shelfBookKey(item) === key);
+  if (index < 0) return;
+  removed = { book, index };
   titles.splice(index, 1);
-  queue.delete(title);
+  queue.delete(key);
   undo.hidden = false;
   render();
   undo.focus();
-  feedback(`‘${title}’을(를) 목록에서 삭제했어요.${persist()}`);
+  feedback(`‘${shelfBook(book).title}’을(를) 목록에서 삭제했어요.${persist()}`);
 }
 
 undo.addEventListener('click', () => {
   if (!removed) return;
-  const { title, index } = removed;
-  if (!titles.some((item) => titleKey(item) === titleKey(title))) {
-    titles.splice(index, 0, title);
-    feedback(`‘${title}’을(를) 다시 담았어요.${persist()}`);
-    if (!results.has(title)) enqueue([title]);
+  const { book, index } = removed;
+  if (!titles.some(item => shelfBookKey(item) === shelfBookKey(book))) {
+    titles.splice(index, 0, book);
+    feedback(`‘${shelfBook(book).title}’을(를) 다시 담았어요.${persist()}`);
+    if (!results.has(shelfBookKey(book))) enqueue([book]);
   }
   removed = null;
   undo.hidden = true;
@@ -93,31 +98,43 @@ undo.addEventListener('click', () => {
 });
 
 function enqueue(items, fresh = false) {
-  for (const title of items) if (!running.has(title)) queue.set(title, fresh);
+  for (const book of items) {
+    const key = shelfBookKey(book);
+    if (!running.has(key)) queue.set(key, { book, fresh });
+  }
   pump();
+}
+
+function applyTitles(items) {
+  titles = items;
+  const keys = new Set(titles.map(shelfBookKey));
+  for (const key of queue.keys()) if (!keys.has(key)) queue.delete(key);
+  enqueue(titles.filter(book => !results.has(shelfBookKey(book))));
 }
 
 function pump() {
   while (pauseUntil <= Date.now() && running.size < 2 && queue.size) {
-    const [title, fresh] = queue.entries().next().value;
-    queue.delete(title);
-    running.add(title);
-    void lookup(title, fresh).finally(() => {
-      running.delete(title);
+    const [key, { book, fresh }] = queue.entries().next().value;
+    queue.delete(key);
+    running.add(key);
+    void lookup(book, fresh).finally(() => {
+      running.delete(key);
       pump();
     });
   }
   render();
 }
 
-async function lookup(title, fresh) {
+async function lookup(book, fresh) {
+  const { title, author } = shelfBook(book);
+  const key = shelfBookKey(book);
   const params = new URLSearchParams({ q: title });
   if (fresh) params.set('fresh', '1');
   try {
     if (!fresh) {
-      const cached = await readSearchCache(title);
+      const cached = await readSearchCache(title, Boolean(author));
       if (cached) {
-        results.set(title, { ...classifyTitle(title, cached.libraryResults), searchedAt: cached.searchedAt });
+        results.set(key, { ...classifyTitle(book, cached.libraryResults), searchedAt: cached.searchedAt });
         return;
       }
     }
@@ -126,17 +143,17 @@ async function lookup(title, fresh) {
       const delay = Math.max(Number(response.headers.get('retry-after')) || 60, 1) * 1000;
       pauseUntil = Date.now() + delay;
       setTimeout(pump, delay);
-      if (titles.includes(title)) queue.set(title, fresh);
+      if (titles.some(item => shelfBookKey(item) === key)) queue.set(key, { book, fresh });
       return;
     }
     if (!response.ok) throw new Error('조회 실패');
     const data = await response.json();
     if (!hasSearchResults(data.libraryResults)) throw new Error('조회 실패');
-    results.set(title, { ...classifyTitle(title, data.libraryResults), searchedAt: data.searchedAt });
+    results.set(key, { ...classifyTitle(book, data.libraryResults), searchedAt: data.searchedAt });
     await writeSearchCache(title, data);
   } catch {
-    const previous = results.get(title);
-    results.set(title, previous?.searchedAt
+    const previous = results.get(key);
+    results.set(key, previous?.searchedAt
       ? { ...previous, refreshFailed: true }
       : { category: 'check', incomplete: true });
   }
@@ -158,6 +175,7 @@ function describe(result) {
   if (result.category === 'unavailable') {
     return result.matched ? '대출·예약 가능한 소장본을 찾지 못했어요.' : '검색한 서비스에서 일치하는 도서를 찾지 못했어요.';
   }
+  if (result.identityUnverified) return '같은 제목의 기록에서 저자나 ISBN을 확인하지 못했어요.';
   return result.incomplete ? '일부 검색처 응답을 확인하지 못했어요.' : '현재 대출이나 예약 가능 여부를 확인하기 어려워요.';
 }
 
@@ -168,14 +186,18 @@ function textLink(label, href, action) {
   return link;
 }
 
-function renderBook(title, showPaid) {
+function renderBook(book, showPaid) {
+  const { title, author, isbn } = shelfBook(book);
+  const key = shelfBookKey(book);
   const row = element('li', 'shelf-book');
   row.dataset.title = title;
-  const saved = results.get(title);
+  row.dataset.bookKey = key;
+  const saved = results.get(key);
   const result = showPaid ? { ...saved, entry: saved.paid } : saved;
   const canManage = !showPaid || saved.category === 'sam';
-  const waiting = queue.has(title) || running.has(title);
+  const waiting = queue.has(key) || running.has(key);
   row.append(element('h4', '', title));
+  if (author) row.append(element('p', '', author));
   const pending = pauseUntil > Date.now() ? '잠시 후 다시 확인해요.' : '이용 상태 확인 중…';
   const description = result ? describe(result) : pending;
   row.append(element('p', '', waiting && result ? `${description} · 다시 확인 중` : description));
@@ -204,22 +226,23 @@ function renderBook(title, showPaid) {
       }
     } catch { /* Full search is still available below. */ }
   }
-  const search = textLink('검색 결과', `/search?${new URLSearchParams({ q: title })}`);
-  search.setAttribute('aria-label', `${title} 검색 결과`);
+  const search = textLink('검색 결과', `/search?${new URLSearchParams({ q: title, ...(author && { author }), ...(isbn && { isbn }) })}`);
+  const name = author ? `${title} · ${author}` : title;
+  search.setAttribute('aria-label', `${name} 검색 결과`);
   actions.append(search);
   if (canManage && (result?.incomplete || result?.refreshFailed) && !waiting) {
     const retry = element('button', 'text-button', '다시 확인');
     retry.type = 'button';
     retry.dataset.action = 'retry';
-    retry.addEventListener('click', () => enqueue([title], true));
+    retry.addEventListener('click', () => enqueue([book], true));
     actions.append(retry);
   }
   if (canManage) {
     const removeButton = element('button', 'text-button shelf-remove', '삭제');
     removeButton.type = 'button';
     removeButton.dataset.action = 'remove';
-    removeButton.setAttribute('aria-label', `${title} 목록에서 삭제`);
-    removeButton.addEventListener('click', () => remove(title));
+    removeButton.setAttribute('aria-label', `${name} 목록에서 삭제`);
+    removeButton.addEventListener('click', () => remove(book));
     actions.append(removeButton);
   }
   row.append(actions);
@@ -231,29 +254,33 @@ function render() {
   $('#shelf-empty').hidden = titles.length > 0;
   const paused = pauseUntil > Date.now();
   refresh.disabled = !titles.length || running.size > 0 || queue.size > 0 || paused;
-  const finished = titles.filter((title) => results.has(title) && !queue.has(title) && !running.has(title)).length;
-  const count = titles.filter((title) => results.get(title)?.category === 'check').length;
+  const keys = titles.map(shelfBookKey);
+  const finished = keys.filter(key => results.has(key) && !queue.has(key) && !running.has(key)).length;
+  const count = keys.filter(key => results.get(key)?.category === 'check').length;
   const message = paused ? '검색 요청이 많아 잠시 멈췄어요. 잠시 후 자동으로 이어집니다.'
     : running.size || queue.size ? `${finished}/${titles.length}권 조회 완료`
       : count ? `${finished}권 조회 완료 · ${count}권 확인 필요` : titles.length ? `${finished}권 조회 완료` : '';
   const progress = $('#shelf-progress');
   if (progress.textContent !== message) progress.textContent = message;
   const active = document.activeElement;
-  const focusedTitle = active?.closest('.shelf-book')?.dataset.title;
+  const focusedBook = active?.closest('.shelf-book')?.dataset.bookKey;
   const focusedCategory = active?.closest('[data-category]')?.dataset.category;
   const focusedAction = active?.dataset.action;
   let replacement;
   for (const lane of lanes) {
     const category = lane.dataset.category;
     const showPaid = category === 'sam';
-    const items = titles.filter(title => showPaid ? results.get(title)?.paid : (results.get(title)?.category || 'check') === category);
+    const items = titles.filter(book => {
+      const result = results.get(shelfBookKey(book));
+      return showPaid ? result?.paid : (result?.category || 'check') === category;
+    });
     lane.hidden = !titles.length || ((showPaid || category === 'check') && !items.length);
     lane.querySelector('.shelf-lane-count').textContent = `${items.length}권`;
     const list = lane.querySelector('ul');
     if (items.length) {
-      const rows = items.map(title => renderBook(title, showPaid));
+      const rows = items.map(book => renderBook(book, showPaid));
       list.replaceChildren(...rows);
-      const focusedRow = rows.find((row) => row.dataset.title === focusedTitle);
+      const focusedRow = rows.find(row => row.dataset.bookKey === focusedBook);
       if (focusedRow && (!replacement || focusedCategory === category)) replacement = (
         [...focusedRow.querySelectorAll('[data-action]')].find((action) => action.dataset.action === focusedAction) ||
         focusedRow.querySelector('[data-action="search"]')
@@ -268,9 +295,7 @@ function render() {
 refresh.addEventListener('click', () => enqueue(titles, true));
 window.addEventListener('storage', (event) => {
   if (event.key !== SHELF_KEY) return;
-  titles = loadShelf();
-  for (const title of queue.keys()) if (!titles.includes(title)) queue.delete(title);
-  enqueue(titles.filter((title) => !results.has(title)));
+  applyTitles(loadShelf());
 });
 
 enqueue(titles);

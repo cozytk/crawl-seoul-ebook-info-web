@@ -22,13 +22,13 @@ export function hasSearchResults(libraryResults) {
   return libraryResults.some(provider => provider.ok && provider.searchable);
 }
 
-export async function readSearchCache(query) {
+export async function readSearchCache(query, requireBookMetadata = false) {
   try {
     const db = await openCache();
     if (!db) return null;
     const request = db.transaction('results').objectStore('results').get(normalizeQuery(query));
     return await new Promise(resolve => {
-      request.onsuccess = () => resolve(request.result || null);
+      request.onsuccess = () => resolve((!requireBookMetadata || request.result?.hasBookMetadata) ? request.result || null : null);
       request.onerror = () => resolve(null);
     });
   } catch {
@@ -47,7 +47,7 @@ export async function writeSearchCache(query, { libraryResults, searchedAt }) {
     const previous = results.get(key);
     previous.onsuccess = () => {
       if (previous.result?.searchedAt > searchedAt) return;
-      results.put({ key, libraryResults, searchedAt });
+      results.put({ key, libraryResults, searchedAt, hasBookMetadata: true });
       let retained = 0;
       const request = results.index('searchedAt').openCursor(null, 'prev');
       request.onsuccess = () => {

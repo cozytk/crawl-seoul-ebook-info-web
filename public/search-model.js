@@ -1,3 +1,6 @@
+import { bookIdentity, normalizeBookSelection, matchesBookTitle, titleKey } from './book-identity.js';
+export { matchesBookTitle, titleKey } from './book-identity.js';
+
 // Shared, DOM-free search presentation rules. Every source record remains inspectable.
 export function formatOf(entry) {
   if (entry.provider.isPhysicalProvider || entry.book.localLibraryAccess) return 'physical';
@@ -8,27 +11,10 @@ export function isStrong(entry) {
   return ['exact', 'starts_with', 'contains'].includes(entry.book.titleMatch?.level);
 }
 
-export function entriesFrom(providers) {
+export function entriesFrom(providers, selection = null) {
   return providers.flatMap(provider => (provider.books || []).map((book, index) => ({
     provider, book, key: `${provider.providerId}:${book.detailURL || book.title}:${index}`
-  })));
-}
-
-export function titleKey(title) {
-  // Keep subtitles, volume numbers and edition labels; do not guess bibliographic identity.
-  return (title || '제목 미확인').normalize('NFKC').toLocaleLowerCase('ko').replace(/[\s\p{P}]/gu, '');
-}
-
-export function matchesBookTitle(title, candidate) {
-  if (!candidate) return false;
-  if (titleKey(title) === titleKey(candidate)) return true;
-  // Exact titles can include a catalogue subtitle or an ordinary edition label.
-  const edition = candidate.replace(/^\s*(?:\[전자책\]|\(큰글자도서\))\s*/i, '')
-    .replace(/\s*[([](?:개정판|큰글자책|큰글자도서)[)\]]\s*/g, ' ');
-  if (titleKey(title) === titleKey(edition)) return true;
-  const [main, subtitle] = edition.split(/[:：=]/);
-  return Boolean(subtitle && !/^\s*(?:제?\s*\d+(?:\s*[권편부]|\s*$)|[상중하](?:\s|$))/.test(subtitle) &&
-    titleKey(title) === titleKey(main));
+  })).filter(entry => !selection || bookIdentity(selection, entry.book) === 'match'));
 }
 
 export function filterEntries(entries, filters, ignore = '') {
@@ -55,11 +41,12 @@ export function compareEntries(a, b) {
     a.provider.providerName.localeCompare(b.provider.providerName, 'ko');
 }
 
-export function groupEntries(entries, sort = 'relevance', query = '') {
+export function groupEntries(entries, sort = 'relevance', query = '', selection = null) {
   const groups = new Map();
   for (const entry of entries) {
-    const key = titleKey(entry.book.title);
-    if (!groups.has(key)) groups.set(key, { key, title: entry.book.title, entries: [] });
+    const title = selection?.title || entry.book.title;
+    const key = titleKey(title);
+    if (!groups.has(key)) groups.set(key, { key, title, entries: [] });
     groups.get(key).entries.push(entry);
   }
   const result = [...groups.values()];
@@ -77,8 +64,9 @@ export function groupEntries(entries, sort = 'relevance', query = '') {
   );
 }
 
-export function bestEntry(entries, query) {
-  const candidates = entries.filter(e => !isSam(e) && isStrong(e) && ['borrow_now', 'reserve'].includes(e.book.decision?.state));
+export function bestEntry(entries, query, selection = null) {
+  const candidates = entries.filter(e => !isSam(e) && (selection || isStrong(e)) && ['borrow_now', 'reserve'].includes(e.book.decision?.state));
+  if (selection) return candidates.sort(compareEntries)[0] || null;
   const matchingTitles = candidates.filter(entry => matchesBookTitle(query, entry.book.title));
   if (matchingTitles.length) return matchingTitles.sort(compareEntries)[0];
   return candidates.sort((a, b) => (b.book.titleMatchScore || 0) - (a.book.titleMatchScore || 0) || compareEntries(a, b))[0] || null;
@@ -120,8 +108,10 @@ export function readSearchView(value) {
   const params = new URL(value).searchParams;
   const allowed = (key, values, fallback) => values.includes(params.get(key)) ? params.get(key) : fallback;
   const provider = params.get('provider') || 'all';
+  const query = (params.get('q') || '').trim();
+  const selection = normalizeBookSelection({ title: query, author: params.get('author'), isbn: params.get('isbn') });
   return {
-    query: (params.get('q') || '').trim(),
+    query, ...(selection && { selection }),
     filters: {
       format: allowed('format', ['all', 'ebook', 'audio', 'physical'], 'all'),
       status: allowed('status', ['all', 'borrow_now', 'reserve', 'unknown', 'unavailable'], 'all'),
@@ -131,11 +121,12 @@ export function readSearchView(value) {
   };
 }
 
-export function searchViewURL(value, { query, filters, sort }) {
+export function searchViewURL(value, { query, filters, sort, selection }) {
   const url = new URL(value);
-  const values = { q: query, format: filters.format, status: filters.status, provider: filters.provider, sort };
+  const values = { q: query, author: selection?.author, isbn: selection?.isbn, format: filters.format, status: filters.status, provider: filters.provider, sort };
+  const defaults = { format: 'all', status: 'all', provider: 'all', sort: 'relevance' };
   for (const [key, item] of Object.entries(values)) {
-    if (!query || !item || item === 'all' || item === 'relevance') url.searchParams.delete(key);
+    if (!query || !item || item === defaults[key]) url.searchParams.delete(key);
     else url.searchParams.set(key, item);
   }
   return url.href;
