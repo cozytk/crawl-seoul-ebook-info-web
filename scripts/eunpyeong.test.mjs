@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { eunpyeongRetryIds } from "../public/search-cache.js";
 
 process.env.VERCEL = "1";
-const { searchProvider, physicalProviders } = await import("../server.js");
+const { searchProvider, physicalProviders, libraryProviders } = await import("../server.js");
 const provider = physicalProviders.find((item) => item.id === "eunpyeong-public");
+const ebook = libraryProviders.find((item) => item.id === "eunpyeong-ebook");
 const copies = readFileSync(new URL("./fixtures/eunpyeong-copies.html", import.meta.url), "utf8");
 const empty = readFileSync(new URL("./fixtures/eunpyeong-empty.html", import.meta.url), "utf8");
 const errorPage = '<meta http-equiv="refresh" content="0;url=https://www.eplib.or.kr/error/error.asp">';
@@ -35,10 +37,11 @@ test("Eunpyeong recovers after two HTTP 200 error pages using the canonical sear
 test("Eunpyeong reports persistent error pages as failure, not an empty catalogue", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(errorPage));
   const result = await searchProvider(provider, "쇳돌");
-  assert.equal(fetch.mock.callCount(), 3);
+  assert.equal(fetch.mock.callCount(), 4);
   assert.equal(result.ok, false);
   assert.equal(result.searchable, false);
-  assert.match(result.error, /응답 구조/);
+  assert.equal(result.retryable, true);
+  assert.match(result.error, /일시적으로 검색에 응답하지 않았습니다/);
   assert.deepEqual(result.books, []);
 });
 
@@ -62,7 +65,7 @@ test("Eunpyeong retains earlier copies when a later page cannot be read", async 
     return new Response(page === "1" ? firstPage : errorPage);
   });
   const result = await searchProvider(provider, "쇳돌");
-  assert.deepEqual(pages, ["1", "2", "2", "2"]);
+  assert.deepEqual(pages, ["1", "2", "2", "2", "2"]);
   assert.equal(result.ok, true);
   assert.equal(result.partialResults, true);
   assert.equal(result.checkedResults, 3);
@@ -77,4 +80,36 @@ test("Eunpyeong does not retry non-transient HTTP failures", async (t) => {
   assert.equal(fetch.mock.callCount(), 1);
   assert.equal(result.ok, false);
   assert.equal(result.statusCode, 403);
+  assert.equal(result.retryable, false);
+});
+
+test("Eunpyeong ebook retries a temporary HTML error and accepts a genuine empty JSON search", async (t) => {
+  let attempts = 0;
+  const fetch = t.mock.method(globalThis, "fetch", async (input) => {
+    assert.equal(new URL(input).searchParams.get("keyword"), "아마추어의반란");
+    attempts += 1;
+    return attempts < 4 ? new Response(errorPage) : Response.json({ data: { content: [], totalElements: 0 } });
+  });
+  const result = await searchProvider(ebook, "아마추어의 반란");
+  assert.equal(fetch.mock.callCount(), 4);
+  assert.equal(result.ok, true);
+  assert.equal(result.totalResults, 0);
+  assert.equal(result.partialResults, false);
+});
+
+test("browser recovery targets legacy or expired transient failures and keeps verified empty results", () => {
+  const cached = {
+    searchedAt: "2026-12-02T01:00:00Z",
+    libraryResults: [
+      { providerId: "eunpyeong-ebook", ok: false, statusCode: 0 },
+      { providerId: "eunpyeong-public", ok: false, statusCode: 0, retryable: true },
+      { providerId: "seoul", ok: false, statusCode: 0, retryable: true },
+    ]
+  };
+  assert.deepEqual(eunpyeongRetryIds(cached, Date.parse("2026-12-02T01:01:00Z")), ["eunpyeong-ebook"]);
+  assert.deepEqual(eunpyeongRetryIds(cached, Date.parse("2026-12-02T01:02:00Z")), ["eunpyeong-ebook", "eunpyeong-public"]);
+
+  cached.libraryResults[0] = { providerId: "eunpyeong-ebook", ok: false, statusCode: 403 };
+  cached.libraryResults[1] = { providerId: "eunpyeong-public", ok: true, totalResults: 0 };
+  assert.deepEqual(eunpyeongRetryIds(cached, Date.parse("2026-12-02T01:30:00Z")), []);
 });

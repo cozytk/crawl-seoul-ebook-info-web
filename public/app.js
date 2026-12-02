@@ -3,7 +3,7 @@ import { showRatings } from './ratings.js';
 import { syncWatch, pruneWatches, watchState } from './shelf-watch.js';
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, isSam, previewEntries, sourceIssues, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
 import { classifyTitle, loadShelf, registerTitles, saveShelf } from './shelf-model.js';
-import { formatCheckedAt, hasSearchResults, readSearchCache, writeSearchCache } from './search-cache.js';
+import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, writeSearchCache } from './search-cache.js';
 import { authorKey, bookIdentity, normalizeBookSelection, titleKey } from './book-identity.js';
 import { mountBookPicker } from './book-picker.js';
 
@@ -262,6 +262,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
   const requestId = ++state.requestId;
   const controller = new AbortController();
   const previous = { providers: state.providers.slice(), searchedAt: state.searchedAt, fromStorage: state.fromStorage };
+  let recoveringStored = false;
   Object.assign(state, {
     query, selection: view?.selection || selection || (preserve ? state.selection : null),
     providers: preserve ? state.providers : [], loading: true, complete: false, error: '', stopped: false,
@@ -312,8 +313,16 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       const watched = watchState(state.selection || query).latest;
       if (cached && !(watched?.searchedAt > cached.searchedAt)) {
         Object.assign(state, { providers: cached.libraryResults, searchedAt: cached.searchedAt, complete: true, fromStorage: true });
-        announce(`${query}의 저장된 검색 결과를 불러왔습니다.`);
-        return;
+        const retryIds = eunpyeongRetryIds(cached);
+        if (!retryIds.length) {
+          announce(`${query}의 저장된 검색 결과를 불러왔습니다.`);
+          return;
+        }
+        recoveringStored = true;
+        providers = retryIds;
+        Object.assign(previous, { providers: state.providers.slice(), searchedAt: state.searchedAt, fromStorage: true });
+        Object.assign(state, { complete: false, retrying: new Set(retryIds), retryTotal: retryIds.length });
+        render();
       }
     }
     announce(`${query} 검색을 시작합니다. 도착하는 결과부터 표시합니다.`);
@@ -345,7 +354,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       if (!payload) return;
       const data = JSON.parse(payload);
       if (type === 'start') {
-        if (!preserve) state.total = data.totalProviders || state.total;
+        if (!preserve && !recoveringStored) state.total = data.totalProviders || state.total;
         state.searchedAt = data.searchedAt || '';
       } else if (type === 'provider') {
         mergeResults([data]);
@@ -373,7 +382,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       if (done) break;
     }
     if (!receivedDone) throw new Error('검색 연결이 중간에 끊겼습니다.');
-    if (preserve && !hasSearchResults(state.providers) && hasSearchResults(previous.providers)) {
+    if ((preserve || recoveringStored) && !hasSearchResults(state.providers) && hasSearchResults(previous.providers)) {
       throw new Error('새로 확인하지 못해 이전 결과를 표시해요.');
     }
     state.fromStorage = false;
@@ -382,7 +391,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
     announce(`${query} 검색 완료. ${$('#result-meta').textContent}${sourceIssues(state.providers).length ? ' 일부 검색처의 결과를 모두 확인하지 못했습니다.' : ''}`);
   } catch (error) {
     if (requestId !== state.requestId || error.name === 'AbortError') return;
-    if (preserve && hasSearchResults(previous.providers)) Object.assign(state, previous);
+    if ((preserve || recoveringStored) && hasSearchResults(previous.providers)) Object.assign(state, previous);
     state.complete = false;
     state.error = navigator.onLine === false ? '인터넷 연결이 끊겼습니다. 연결 후 다시 시도해 주세요.' : error.message || '검색을 완료하지 못했습니다.';
     announce(`${state.error} 도착한 결과는 유지됩니다. 다시 검색해 주세요.`);

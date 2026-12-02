@@ -1,4 +1,7 @@
 const RESULT_LIMIT = 100;
+const EUNPYEONG_RETRY_INTERVAL_MS = 120000;
+const EUNPYEONG_SOURCES = new Set(['eunpyeong-ebook', 'eunpyeong-public']);
+const TRANSIENT_STATUS_CODES = new Set([0, 408, 425, 429, 500, 502, 503, 504]);
 const normalizeQuery = query => query.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ');
 const checkedAtFormat = new Intl.DateTimeFormat('ko-KR', {
   year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'
@@ -20,6 +23,16 @@ function openCache() {
 
 export function hasSearchResults(libraryResults) {
   return libraryResults.some(provider => provider.ok && provider.searchable);
+}
+
+export function eunpyeongRetryIds(cached, now = Date.now()) {
+  return cached.libraryResults.filter(provider => {
+    if (!EUNPYEONG_SOURCES.has(provider.providerId) || provider.ok) return false;
+    // Older browser entries lack retryability and may already contain this incident.
+    if (provider.retryable === undefined) return TRANSIENT_STATUS_CODES.has(provider.statusCode ?? 0);
+    const lastAttempt = Date.parse(provider.checkedAt || cached.searchedAt);
+    return provider.retryable && !(now - lastAttempt < EUNPYEONG_RETRY_INTERVAL_MS);
+  }).map(provider => provider.providerId);
 }
 
 export async function readSearchCache(query, requireBookMetadata = false) {

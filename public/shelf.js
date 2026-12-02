@@ -1,7 +1,7 @@
 import { bookURL, coverURL, displayAuthor, displayBooks, jacket } from './book-display.js';
 import { syncWatch, pruneWatches, newerSnapshot, watchState } from './shelf-watch.js';
 import { classifyTitle, loadShelf, registerTitles, saveShelf, shelfBook, shelfBookKey, SHELF_KEY } from './shelf-model.js';
-import { formatCheckedAt, hasSearchResults, readSearchCache, writeSearchCache } from './search-cache.js';
+import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, writeSearchCache } from './search-cache.js';
 import { mountBookPicker } from './book-picker.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -157,17 +157,20 @@ async function lookup(book, fresh) {
   const { title, author } = shelfBook(book);
   const key = shelfBookKey(book);
   const params = new URLSearchParams({ q: title });
+  let cached;
   if (fresh) params.set('fresh', '1');
   try {
     if (!fresh) {
       const background = watchState(book).latest;
       if (background) results.set(key, background);
-      const cached = await readSearchCache(title, Boolean(author));
+      cached = await readSearchCache(title, Boolean(author));
       if (cached) {
         results.set(key, newerSnapshot({ ...classifyTitle(book, cached.libraryResults), searchedAt: cached.searchedAt }, background));
-        return;
-      }
-      if (background) return;
+        const retryIds = eunpyeongRetryIds(cached);
+        if (!retryIds.length) return;
+        params.set('providers', retryIds.join(','));
+        render();
+      } else if (background) return;
     }
     const response = await fetch(`/api/search?${params}`, { signal: AbortSignal.timeout(30000) });
     if (response.status === 429) {
@@ -179,6 +182,10 @@ async function lookup(book, fresh) {
     }
     if (!response.ok) throw new Error('조회 실패');
     const data = await response.json();
+    if (cached) {
+      const refreshed = new Map(data.libraryResults.map(provider => [provider.providerId, provider]));
+      data.libraryResults = cached.libraryResults.map(provider => refreshed.get(provider.providerId) || provider);
+    }
     if (!hasSearchResults(data.libraryResults)) throw new Error('조회 실패');
     results.set(key, { ...classifyTitle(book, data.libraryResults), searchedAt: data.searchedAt });
     await writeSearchCache(title, data);

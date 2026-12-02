@@ -1,6 +1,6 @@
 import express from "express";
 import { collectSearchPages } from "./lib/search-pagination.js";
-import { withProviderRetry } from "./lib/provider-retry.js";
+import { isRetryableProviderError, withProviderRetry } from "./lib/provider-retry.js";
 import { createProviderSearchStore, createSearchRouter, searchClientKey } from "./lib/search-runtime.js";
 import { parseBookSuggestions } from "./lib/book-suggestions.js";
 import { normalizeIsbn } from "./public/book-identity.js";
@@ -90,6 +90,7 @@ const queryHeaders = {
 
 const MAX_QUERY_LENGTH = Number(process.env.MAX_QUERY_LENGTH || 80);
 const PROVIDER_FETCH_TIMEOUT_MS = Number(process.env.PROVIDER_FETCH_TIMEOUT_MS || 20000);
+const eunpyeongRetry = { attempts: 4, attemptTimeoutMs: 5000, retryDelayMs: 700, backoff: 2, jitterMs: 250 };
 const SEARCH_CACHE_TTL_MS = Number(process.env.SEARCH_CACHE_TTL_MS || 120000);
 const RATE_LIMIT_WINDOW_MS = Number(process.env.RATE_LIMIT_WINDOW_MS || 60000);
 const RATE_LIMIT_MAX_REQUESTS = Number(process.env.RATE_LIMIT_MAX_REQUESTS || 20);
@@ -304,6 +305,7 @@ async function searchProvider(provider, query, { signal: parentSignal } = {}) {
       ok: false,
       statusCode: error.statusCode || 0,
       error: message,
+      retryable: timeoutController.signal.aborted || isRetryableProviderError(error),
       books: []
     };
   } finally {
@@ -325,12 +327,14 @@ function assertProviderResponse(response) {
   }
 }
 
-async function readProviderJSON(response, selectList) {
+async function readProviderJSON(response, selectList, checkErrorPage) {
   assertProviderResponse(response);
+  const body = await response.text();
   let payload;
   try {
-    payload = await response.json();
+    payload = JSON.parse(body);
   } catch {
+    if (checkErrorPage) checkErrorPage(load(body));
     throw providerDataError("검색 응답이 JSON 형식이 아닙니다. 도서관 연결을 확인해 주세요.");
   }
   if (!Array.isArray(selectList(payload))) {
@@ -341,6 +345,12 @@ async function readProviderJSON(response, selectList) {
 
 function providerDataError(message) {
   return Object.assign(new Error(message), { retryable: true });
+}
+
+function checkEunpyeongErrorPage($) {
+  const redirect = $('meta[http-equiv="refresh" i]').toArray().some(meta =>
+    /\/error\/error\.asp(?:[?#\s]|$)/i.test($(meta).attr("content") || ""));
+  if (redirect) throw providerDataError("은평구 도서관이 일시적으로 검색에 응답하지 않았습니다.");
 }
 
 function collectProviderSearchPages(fetchPage, signal, retryOptions = {}) {
@@ -387,8 +397,9 @@ async function fetchSubscriptionCatalogBooks(provider, query, signal) {
 }
 
 async function fetchEunpyeongPublicBooks(provider, query, signal) {
-  // The migrated site sometimes returns an HTTP 200 error page. Allow one more
-  // complete page read, keeping three attempts within the provider's 20s budget.
+  // Both Eunpyeong catalogues sometimes return an HTTP 200 redirect to an
+  // error page. Space retries out so the electronic and paper searches don't
+  // keep hitting the same interruption together.
   return collectProviderSearchPages(async (page, signal) => {
     const url = new URL(constructURL(provider, query));
     url.searchParams.set("currentPageNo", String(page));
@@ -404,6 +415,7 @@ async function fetchEunpyeongPublicBooks(provider, query, signal) {
     assertProviderResponse(response);
     const html = await response.text();
     const $ = load(html);
+    checkEunpyeongErrorPage($);
     const totalResults = toFiniteNumber($("#facetCnt").text().replace(/,/g, ""));
     if (totalResults === null || !$("#bookList").length) throw providerDataError("은평 통합검색 응답 구조를 확인할 수 없습니다.");
     const books = parseBooksFromEunpyeongHtml(html, url.toString());
@@ -412,7 +424,7 @@ async function fetchEunpyeongPublicBooks(provider, query, signal) {
     if (totalResults === 0 && books.length) throw providerDataError("은평 검색 결과 수가 도서 정보와 일치하지 않습니다.");
     if (totalResults > 0 && (!recordCount || books.length !== recordCount)) throw providerDataError("은평 검색 결과 일부를 읽지 못했습니다.");
     return { response, books, totalResults, recordCount, hasMore: page * 80 < totalResults };
-  }, signal, { attempts: 3, attemptTimeoutMs: 5000, retryDelayMs: 500 });
+  }, signal, eunpyeongRetry);
 }
 
 async function fetchSeoulBooks(provider, query, signal) {
@@ -455,6 +467,7 @@ async function fetchEcoBooks(provider, query, signal) {
 }
 
 async function fetchEcoBooksForType(provider, query, signal, contentType) {
+  const eunpyeong = provider.id === "eunpyeong-ebook";
   return collectProviderSearchPages(async (page, signal) => {
     const apiURL = new URL("/api/service/search/simple", provider.apiBaseURL);
     apiURL.search = new URLSearchParams({
@@ -463,12 +476,12 @@ async function fetchEcoBooksForType(provider, query, signal, contentType) {
       keyword: query.replace(/\s+/g, "")
     }).toString();
     const response = await fetch(apiURL, { headers: { ...queryHeaders, Accept: "application/json", Referer: constructURL(provider, query) }, signal });
-    const payload = await readProviderJSON(response, (data) => data?.data?.content);
+    const payload = await readProviderJSON(response, (data) => data?.data?.content, eunpyeong ? checkEunpyeongErrorPage : undefined);
     const list = payload.data.content;
     const totalResults = toFiniteNumber(payload.data.totalElements);
     return { response, books: parseBooksFromEcoPayload(payload, query, provider), totalResults, recordCount: list.length,
       hasMore: list.length > 0 && (totalResults === null ? list.length === 20 : page * 20 < totalResults) };
-  }, signal);
+  }, signal, eunpyeong ? eunpyeongRetry : undefined);
 }
 
 async function fetchHtmlBooks(provider, query, signal) {
