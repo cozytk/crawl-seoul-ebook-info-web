@@ -5,17 +5,22 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js",
+    "dev": "next dev",
     "verify:ui": "node scripts/verify-ui.mjs",
     "verify:subscriptions": "node scripts/verify-subscriptions.mjs",
     "verify:regressions": "node scripts/verify-regressions.mjs",
     "test": "node --test scripts/*.test.mjs",
-    "verify:providers": "node scripts/verify-providers.mjs"
+    "verify:providers": "node scripts/verify-providers.mjs",
+    "build": "next build"
   },
   "dependencies": {
     "cheerio": "^1.0.0",
     "express": "^4.21.2",
-    "iconv-lite": "^0.6.3"
+    "iconv-lite": "^0.6.3",
+    "next": "^16.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "workflow": "^5.8.2"
   },
   "devDependencies": {
     "@playwright/test": "1.61.0"

@@ -19,3 +19,6 @@ yarn-debug.log*
 yarn-error.log*
 # Retired raster logo; the application uses the generated assets in icons/.
 public/seoul-shelf-logo.png
+.next/
+.workflow-data/
+__pycache__/

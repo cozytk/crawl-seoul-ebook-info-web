@@ -1,0 +1,5 @@
+beautifulsoup4>=4.14,<5
+cloudscraper>=1.2.71,<2
+httpx[http2]>=0.28,<0.29
+curl-cffi>=0.14,<0.15
+python-dotenv>=1,<2

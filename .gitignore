@@ -11,3 +11,9 @@ yarn-error.log*
 *.Zone.Identifier
 *:Zone.Identifier
 .env*
+.next/
+__pycache__/
+.workflow-data/
+app/.well-known/
+next-env.d.ts
+/.swc

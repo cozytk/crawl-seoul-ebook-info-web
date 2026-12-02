@@ -110,7 +110,7 @@ app.get(["/", "/index.html"], (req, res) => {
   if (url.searchParams.has("q")) return res.redirect(`/search${url.search}`);
   return res.sendFile(path.join(publicDir, "shelf.html"));
 });
-app.get("/search", (_, res) => res.sendFile(path.join(publicDir, "index.html")));
+app.get("/search", (_, res) => res.sendFile(path.join(publicDir, "search-page.html")));
 app.get("/shelf", (_, res) => res.sendFile(path.join(publicDir, "shelf.html")));
 app.use(express.static(publicDir));
 
@@ -1528,3 +1528,8 @@ function encodeEucKR(string) {
 }
 
 export { searchProvider, libraryProviders, physicalProviders, externalProviders, parseBooksFromHtml, parseBooksFromEcoPayload, parseBooksFromEunpyeongHtml, buildTitleMatch, toFiniteNumber, normalizeQueryForCache, readProviderJSON };
+
+// Background checks share the same provider parsers as interactive searches.
+export async function shelfProviders(title) {
+  return Promise.all(searchProviders.map(provider => searchProvider(provider, title)));
+}

@@ -1,20 +1,7 @@
 {
-  "version": 2,
+  "framework": "nextjs",
   "regions": ["icn1"],
-  "builds": [
-    {
-      "src": "server.js",
-      "use": "@vercel/node"
-    }
-  ],
-  "routes": [
-    {
-      "src": "/api/(.*)",
-      "dest": "/server.js"
-    },
-    {
-      "src": "/(.*)",
-      "dest": "/server.js"
-    }
-  ]
+  "functions": {
+    "api/ratings.py": { "maxDuration": 60, "includeFiles": "ratings_sources/**" }
+  }
 }
