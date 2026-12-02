@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T05:10:00+00:00",
+  "title": "서울의 서재 카탈로그",
+  "extensions": {
+    "shadows": [
+      {
+        "name": "jacket",
+        "value": "2px 3px 5px #39281930",
+        "purpose": "선반 위 표지의 가장자리를 구분한다."
+      }
+    ],
+    "motion": [
+      {
+        "name": "jacket-hover",
+        "value": "transform .18s ease",
+        "purpose": "키보드와 포인터로 고른 책의 표지를 4px 들어 올린다."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "catalog-mobile",
+        "value": "760px"
+      },
+      {
+        "name": "narrow-phone",
+        "value": "380px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "책 찾기",
+      "kind": "button",
+      "refersTo": "search-submit",
+      "description": "제목 검색을 실행한다.",
+      "html": "<button class=\"ds-submit\">책 찾기</button>",
+      "css": ".ds-submit{height:44px;padding:0 15px;border:0;border-radius:3px;background:var(--accent);color:white;font:600 14px sans-serif}.ds-submit:hover{background:var(--blue-dark)}.ds-submit:focus-visible{outline:3px solid var(--accent);outline-offset:4px}"
+    },
+    {
+      "name": "제목 입력",
+      "kind": "input",
+      "refersTo": "search-field",
+      "description": "입력 영역 전체에 포커스를 표시한다.",
+      "html": "<label class=\"ds-field\"><input aria-label=\"찾고 싶은 책 제목\" placeholder=\"찾고 싶은 책 제목\"></label>",
+      "css": ".ds-field{display:flex;padding:4px;border:1px solid #867e71;border-radius:3px;background:var(--paper)}.ds-field input{height:44px;min-width:0;padding:0 8px;border:0;background:transparent;font:16px sans-serif;color:var(--ink)}.ds-field:focus-within{outline:2px solid var(--accent);outline-offset:2px}.ds-field input:focus-visible{outline:none}"
+    },
+    {
+      "name": "현재 탭",
+      "kind": "nav",
+      "refersTo": "current-tab",
+      "description": "밑줄로 열린 화면을 표시한다.",
+      "html": "<a class=\"ds-tab\" href=\"#catalog\" aria-current=\"page\">내 책장</a>",
+      "css": ".ds-tab{display:inline-flex;align-items:center;min-height:44px;padding:0 2px;color:var(--ink);font:600 14px sans-serif;text-decoration:none;box-shadow:inset 0 -3px var(--accent)}.ds-tab:focus-visible{outline:3px solid var(--accent);outline-offset:4px}"
+    },
+    {
+      "name": "바로 읽기",
+      "kind": "button",
+      "refersTo": "available-route",
+      "description": "대출·열람이 가능한 경로로 이동한다.",
+      "html": "<a class=\"ds-read\" href=\"#route\">읽으러 가기</a>",
+      "css": ".ds-read{display:inline-flex;align-items:center;min-height:44px;padding:0 17px;border-radius:3px;background:var(--green);color:white;text-decoration:none;font:600 14px sans-serif}.ds-read:focus-visible{outline:3px solid var(--accent);outline-offset:4px}"
+    },
+    {
+      "name": "사이트 평점",
+      "kind": "custom",
+      "refersTo": "rating-score",
+      "description": "원래 척도와 함께 평가값을 표시한다.",
+      "html": "<span class=\"ds-score\">9.5 <small>/ 10</small></span>",
+      "css": ".ds-score{color:var(--accent);font:700 23px/1.15 sans-serif;font-variant-numeric:tabular-nums}.ds-score small{color:var(--secondary);font-size:12px;font-weight:400}"
+    }
+  ],
+  "narrative": {
+    "overview": "독자는 표지와 저자로 판본을 고르고, 책장에서 읽을 수 있는 곳을 찾는다. 책장과 검색 화면은 같은 제목 활자와 입력창을 사용한다."
+  }
+}

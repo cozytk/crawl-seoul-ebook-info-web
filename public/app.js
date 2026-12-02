@@ -1,3 +1,4 @@
+import { coverURL, displayBooks } from './book-display.js';
 import { showRatings } from './ratings.js';
 import { syncWatch, pruneWatches, watchState } from './shelf-watch.js';
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, isSam, previewEntries, sourceIssues, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
@@ -67,9 +68,10 @@ function saveTitle(book) {
   const result = registerTitles(loadShelf(), [book]);
   const saved = (result.added || result.updated) && saveShelf(result.titles);
   if (saved) {
+    displayBooks($('#book-exhibit'), result.titles);
     const matches = state.query === (typeof book === 'string' ? book : book.title);
-    const result = matches && state.complete ? { ...classifyTitle(book, state.providers), searchedAt: state.searchedAt } : null;
-    void syncWatch(book, result);
+    const availability = matches && state.complete ? { ...classifyTitle(book, state.providers), searchedAt: state.searchedAt } : null;
+    void syncWatch(book, availability);
     void pruneWatches();
   }
   const feedback = $('#save-search-feedback');
@@ -82,7 +84,7 @@ function saveTitle(book) {
 }
 
 function linkToShelf() {
-  const anchor = el('a', '', '내 목록 보기');
+  const anchor = el('a', '', '내 책장 보기');
   anchor.href = '/';
   return anchor;
 }
@@ -285,11 +287,22 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
   saveRecent(state.selection || query);
   $('#detail-title').textContent = query;
   $('#detail-author').textContent = state.selection?.author || '';
-  const cover = $('#detail-cover');
-  cover.hidden = !state.selection?.isbn;
-  cover.onerror = () => { cover.hidden = true; };
-  if (state.selection?.isbn) cover.src = 'https://contents.kyobobook.co.kr/sih/fit-in/200x0/pdt/' + state.selection.isbn + '.jpg';
-  else cover.removeAttribute('src');
+  const holder = $('#detail-jacket');
+  const coverSrc = coverURL(state.selection || query);
+  if (holder.dataset.src !== coverSrc) {
+    holder.dataset.src = coverSrc;
+    holder.replaceChildren();
+    holder.hidden = !coverSrc;
+    if (coverSrc) {
+      const image = el('img');
+      image.id = 'detail-cover';
+      image.alt = '';
+      image.referrerPolicy = 'no-referrer';
+      image.addEventListener('error', () => { if (holder.contains(image)) holder.hidden = true; }, { once: true });
+      image.src = coverSrc;
+      holder.append(image);
+    }
+  }
   if (!preserve || fresh && !providers?.length) void showRatings(query, state.selection, fresh);
   render();
   try {
@@ -466,12 +479,12 @@ function renderRecommendation(entries) {
   const mark = el('span', 'recommendation-icon');
   mark.append(svg(available ? 'check' : 'clock'));
   const copy = el('div', 'recommendation-copy');
-  copy.append(el('p', '', available ? '먼저 확인해 보세요 · 바로 이용 가능' : '기다려도 읽고 싶은 책이라면'));
-  copy.append(el('h3', '', book.title));
-  if (book.author) copy.append(el('p', 'recommendation-author', `저자 ${book.author}`));
   const name = book.localLibraryName || provider.providerName;
+  copy.append(el('p', '', available ? '바로 이용 가능' : '예약 가능'));
+  copy.append(el('h3', '', name));
+  copy.append(el('p', 'recommendation-author', [book.title, book.author].filter(Boolean).join(' · ')));
   const condition = provider.isExternalProvider ? book.subscriptionPlanLabels?.length ? `${book.subscriptionPlanLabels.join(' · ')} 구독 필요` : '서비스 구독 필요' : formatOf(candidate) === 'physical' ? '도서관 방문 · 회원 대출' : '도서관 회원 이용';
-  copy.append(el('p', 'recommendation-detail', `${name} · ${formatLabels[formatOf(candidate)]} · ${condition}`));
+  copy.append(el('p', 'recommendation-detail', `${formatLabels[formatOf(candidate)]} · ${condition}`));
   const label = !available ? '예약하러 가기' : provider.providerId === 'millie' ? `밀리의서재에서 ${formatOf(candidate) === 'audio' ? '듣기' : '읽기'}`
     : formatOf(candidate) === 'physical' ? '소장 위치 확인' : '읽으러 가기';
   const action = link(label, book.detailURL || provider.searchURL, 'button button-primary', `${name}에서 ${book.title} ${available ? '이용' : '예약'}`);
@@ -758,3 +771,6 @@ renderSuggestions();
 loadConfig();
 const initialQuery = new URL(location.href).searchParams.get('q')?.trim();
 if (initialQuery) search(initialQuery, { historyMode: 'replace', view: readSearchView(location.href) });
+
+displayBooks($('#book-exhibit'), loadShelf());
+window.addEventListener('pageshow', () => displayBooks($('#book-exhibit'), loadShelf()));

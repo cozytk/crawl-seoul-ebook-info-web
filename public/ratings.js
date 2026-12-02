@@ -26,6 +26,8 @@ export async function showRatings(query, book, force = false) {
   const grid = document.getElementById('rating-grid');
   const status = document.getElementById('rating-status');
   const retry = document.getElementById('rating-retry');
+  const missing = document.getElementById('rating-missing');
+  missing.hidden = true;
   const saved = cache()[key];
   const paint = data => {
     const rows = data.ratings.filter(row => !book || book.isbn || bookIdentity(book, { title: row.book_title, author: row.author, isbn: row.isbn }) === 'match');
@@ -55,7 +57,17 @@ export async function showRatings(query, book, force = false) {
       }
       return box;
     });
-    grid.replaceChildren(...values);
+    const rated = values.filter(value => value.classList.contains('rated'));
+    const other = values.filter(value => !value.classList.contains('rated'));
+    grid.replaceChildren(...rated, ...other);
+    missing.hidden = !rated.length || !other.length;
+    const toggleMissing = expanded => {
+      for (const value of other) value.hidden = !expanded;
+      missing.setAttribute('aria-expanded', String(expanded));
+      missing.textContent = expanded ? '미확인 사이트 접기' : `평점 미확인 ${other.length}곳 보기`;
+    };
+    toggleMissing(!rated.length);
+    missing.onclick = () => toggleMissing(missing.getAttribute('aria-expanded') !== 'true');
     status.textContent = '8곳 중 ' + rows.filter(row => Number.isFinite(row.rating)).length + '곳에서 평점 확인';
   };
   retry.onclick = () => showRatings(query, book, true);

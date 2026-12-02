@@ -23,3 +23,5 @@ public/seoul-shelf-logo.png
 .workflow-data/
 __pycache__/
 .venv/
+.agents/
+.impeccable/

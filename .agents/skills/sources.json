@@ -1,0 +1,14 @@
+{
+  "impeccable": {
+    "repository": "https://github.com/pbakaus/impeccable",
+    "commit": "b5394650b94dbf5e6d03baa8765070bff6aa8d86",
+    "path": ".agents/skills/impeccable",
+    "license": "Apache-2.0"
+  },
+  "frontend-design": {
+    "repository": "https://github.com/anthropics/skills",
+    "commit": "6e83444ffacecd38b93d1be8381967de84a427f6",
+    "path": "skills/frontend-design",
+    "license": "Apache-2.0"
+  }
+}

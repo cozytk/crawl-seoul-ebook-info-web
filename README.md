@@ -73,6 +73,7 @@ npm run verify:regressions
 ```bash
 npm run verify:ui
 npm run verify:subscriptions
+node scripts/verify-catalog.mjs
 # 실제 외부 서비스 연결을 포함한 화면 검증
 LIVE_VERIFY=1 BASE_URL=https://crawl-seoul-ebook-info-web-six.vercel.app npm run verify:ui
 LIVE_VERIFY=1 BASE_URL=https://crawl-seoul-ebook-info-web-six.vercel.app npm run verify:subscriptions
