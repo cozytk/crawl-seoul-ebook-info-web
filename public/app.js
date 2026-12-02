@@ -402,7 +402,9 @@ function render() {
   const issues = sourceIssues(state.providers);
   const retryIds = incompleteProviderIds(state.config, state.providers);
   const retrying = state.loading && state.retryTotal;
-  const progressTotal = retrying ? state.retryTotal : state.total || 1;
+  // Cached results can arrive before the provider directory on a returning visit.
+  const total = Math.max(state.total, state.config.length, completed);
+  const progressTotal = retrying ? state.retryTotal : Math.max(1, total);
   const progressDone = retrying ? state.retryTotal - state.retrying.size : completed;
   $('#cancel-search').hidden = !state.loading;
   $('#refresh-search').disabled = state.loading;
@@ -418,7 +420,7 @@ function render() {
   $('#search-progressbar').setAttribute('aria-valuenow', String(Math.min(progressTotal, progressDone)));
   $('#search-progressbar').setAttribute('aria-valuetext', `${progressTotal}곳 중 ${progressDone}곳 확인`);
   $('#progress-label').textContent = state.loading
-    ? retrying ? `${state.retryTotal}곳 중 ${progressDone}곳 확인 · 다시 확인 중` : `${state.total || '전체'}곳 중 ${completed}곳 확인 · 검색 중`
+    ? retrying ? `${state.retryTotal}곳 중 ${progressDone}곳 확인 · 다시 확인 중` : `${total || '전체'}곳 중 ${completed}곳 확인 · 검색 중`
     : state.stopped ? `검색 중지 · ${completed}곳의 결과 확인`
       : state.error ? `연결 중단 · ${completed}곳의 결과 확인`
         : `${completed}곳 확인 완료${state.searchedAt ? ` · ${new Date(state.searchedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}` : ''}`;
