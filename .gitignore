@@ -17,3 +17,4 @@ __pycache__/
 app/.well-known/
 next-env.d.ts
 /.swc
+.venv/

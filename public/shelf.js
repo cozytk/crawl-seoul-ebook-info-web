@@ -1,3 +1,4 @@
+import { syncWatch, pruneWatches, newerSnapshot, watchState } from './shelf-watch.js';
 import { classifyTitle, loadShelf, registerTitles, saveShelf, shelfBook, shelfBookKey, SHELF_KEY } from './shelf-model.js';
 import { formatCheckedAt, hasSearchResults, readSearchCache, writeSearchCache } from './search-cache.js';
 import { mountBookPicker } from './book-picker.js';
@@ -14,6 +15,24 @@ const running = new Set();
 let titles = loadShelf();
 let removed;
 let pauseUntil = 0;
+let view = 'all';
+const filters = { all: null, available: ['now', 'mutual'], waiting: ['reserve', 'unavailable', 'check', 'sam'], sam: ['sam'] };
+
+function updateWatch(book) {
+  const key = shelfBookKey(book);
+  return syncWatch(book, results.get(key)).then(state => {
+    const snapshot = newerSnapshot(results.get(key), state?.latest);
+    if (snapshot) results.set(key, snapshot);
+    render();
+  });
+}
+document.querySelector('.shelf-filters').addEventListener('click', event => {
+  const button = event.target.closest('[data-view]');
+  if (!button) return;
+  view = button.dataset.view;
+  for (const option of document.querySelectorAll('[data-view]')) option.setAttribute('aria-pressed', String(option === button));
+  render();
+});
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -35,8 +54,13 @@ function register(lines, field) {
   const update = registerTitles(titles, lines);
   const messages = [];
   if (update.added || update.updated) {
+    const oldKeys = new Set(titles.map(shelfBookKey));
     applyTitles(update.titles);
     const saved = persist();
+    if (!saved) {
+      for (const book of titles.filter(item => !oldKeys.has(shelfBookKey(item)))) void updateWatch(book);
+      void pruneWatches();
+    }
     if (update.added) messages.push(`${update.added}권을 담았어요.`);
     if (update.updated) messages.push('목록의 도서에 저자 정보를 추가했어요.');
     if (saved) messages.push(saved.trim());
@@ -81,6 +105,7 @@ function remove(book) {
   render();
   undo.focus();
   feedback(`‘${shelfBook(book).title}’을(를) 목록에서 삭제했어요.${persist()}`);
+  void pruneWatches();
 }
 
 undo.addEventListener('click', () => {
@@ -90,6 +115,7 @@ undo.addEventListener('click', () => {
     titles.splice(index, 0, book);
     feedback(`‘${shelfBook(book).title}’을(를) 다시 담았어요.${persist()}`);
     if (!results.has(shelfBookKey(book))) enqueue([book]);
+    else void updateWatch(book);
   }
   removed = null;
   undo.hidden = true;
@@ -119,6 +145,7 @@ function pump() {
     running.add(key);
     void lookup(book, fresh).finally(() => {
       running.delete(key);
+      if (titles.some(item => shelfBookKey(item) === key)) void updateWatch(book);
       pump();
     });
   }
@@ -132,11 +159,14 @@ async function lookup(book, fresh) {
   if (fresh) params.set('fresh', '1');
   try {
     if (!fresh) {
+      const background = watchState(book).latest;
+      if (background) results.set(key, background);
       const cached = await readSearchCache(title, Boolean(author));
       if (cached) {
-        results.set(key, { ...classifyTitle(book, cached.libraryResults), searchedAt: cached.searchedAt });
+        results.set(key, newerSnapshot({ ...classifyTitle(book, cached.libraryResults), searchedAt: cached.searchedAt }, background));
         return;
       }
+      if (background) return;
     }
     const response = await fetch(`/api/search?${params}`, { signal: AbortSignal.timeout(30000) });
     if (response.status === 429) {
@@ -196,6 +226,13 @@ function renderBook(book, showPaid) {
   const result = showPaid ? { ...saved, entry: saved.paid } : saved;
   const canManage = !showPaid || saved.category === 'sam';
   const waiting = queue.has(key) || running.has(key);
+  if (isbn) {
+    const cover = element('img', 'shelf-cover');
+    cover.alt = ''; cover.loading = 'lazy'; cover.decoding = 'async';
+    cover.src = 'https://contents.kyobobook.co.kr/sih/fit-in/200x0/pdt/' + isbn + '.jpg';
+    cover.onerror = () => { cover.remove(); };
+    row.append(cover);
+  }
   row.append(element('h4', '', title));
   if (author) row.append(element('p', '', author));
   const pending = pauseUntil > Date.now() ? '잠시 후 다시 확인해요.' : '이용 상태 확인 중…';
@@ -226,7 +263,7 @@ function renderBook(book, showPaid) {
       }
     } catch { /* Full search is still available below. */ }
   }
-  const search = textLink('검색 결과', `/search?${new URLSearchParams({ q: title, ...(author && { author }), ...(isbn && { isbn }) })}`);
+  const search = textLink('평점·이용 방법', `/search?${new URLSearchParams({ q: title, ...(author && { author }), ...(isbn && { isbn }) })}`);
   const name = author ? `${title} · ${author}` : title;
   search.setAttribute('aria-label', `${name} 검색 결과`);
   actions.append(search);
@@ -272,9 +309,9 @@ function render() {
     const showPaid = category === 'sam';
     const items = titles.filter(book => {
       const result = results.get(shelfBookKey(book));
-      return showPaid ? result?.paid : (result?.category || 'check') === category;
+      return showPaid ? result?.paid && (view !== 'waiting' || result.category === 'sam') : (result?.category || 'check') === category;
     });
-    lane.hidden = !titles.length || ((showPaid || category === 'check') && !items.length);
+    lane.hidden = Boolean(filters[view] && !filters[view].includes(category)) || !titles.length || ((showPaid || category === 'check') && !items.length);
     lane.querySelector('.shelf-lane-count').textContent = `${items.length}권`;
     const list = lane.querySelector('ul');
     if (items.length) {
@@ -289,6 +326,13 @@ function render() {
       list.replaceChildren(element('li', 'shelf-lane-empty', '해당하는 책이 없어요.'));
     }
   }
+  const watches = titles.map(watchState);
+  const watched = watches.filter(state => state.id && !state.error).length;
+  const failures = watches.filter(state => state.error).length;
+  $('#watch-status').textContent = [watched ? `하루 한 번 자동 확인 · ${watched}권` : '',
+    failures ? `자동 확인 연결 대기 · ${failures}권` : '',
+    view !== 'all' && !lanes.some(lane => !lane.hidden && lane.querySelector('.shelf-book')) ? '이 상태에 해당하는 책이 없어요.' : ''
+  ].filter(Boolean).join(' ／ ');
   replacement?.focus({ preventScroll: true });
 }
 
@@ -298,4 +342,11 @@ window.addEventListener('storage', (event) => {
   applyTitles(loadShelf());
 });
 
+void pruneWatches();
 enqueue(titles);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    void pruneWatches();
+    for (const book of titles) if (watchState(book).id) void updateWatch(book);
+  }
+});

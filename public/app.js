@@ -1,5 +1,7 @@
+import { showRatings } from './ratings.js';
+import { syncWatch, pruneWatches, watchState } from './shelf-watch.js';
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, isSam, previewEntries, sourceIssues, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
-import { loadShelf, registerTitles, saveShelf } from './shelf-model.js';
+import { classifyTitle, loadShelf, registerTitles, saveShelf } from './shelf-model.js';
 import { formatCheckedAt, hasSearchResults, readSearchCache, writeSearchCache } from './search-cache.js';
 import { authorKey, bookIdentity, normalizeBookSelection, titleKey } from './book-identity.js';
 import { mountBookPicker } from './book-picker.js';
@@ -64,6 +66,12 @@ function saveTitle(book) {
   const title = typeof book === 'string' ? book : `${book.title} · ${book.author}`;
   const result = registerTitles(loadShelf(), [book]);
   const saved = (result.added || result.updated) && saveShelf(result.titles);
+  if (saved) {
+    const matches = state.query === (typeof book === 'string' ? book : book.title);
+    const result = matches && state.complete ? { ...classifyTitle(book, state.providers), searchedAt: state.searchedAt } : null;
+    void syncWatch(book, result);
+    void pruneWatches();
+  }
   const feedback = $('#save-search-feedback');
   feedback.replaceChildren(
     document.createTextNode(saved ? `‘${title}’을(를) 담았어요. ` : result.duplicates ? '이미 담아둔 책이에요. ' : '책을 담지 못했어요. 제목과 브라우저 저장 설정을 확인해 주세요. '),
@@ -186,6 +194,7 @@ for (const [control, list, limit] of [['#load-more', '#book-results', 'limit'], 
 }
 window.addEventListener('popstate', () => {
   const view = readSearchView(location.href);
+  if (state.query && new URL(searchViewURL(location.href, state)).search === location.search) return;
   const query = view.query;
   picker.close();
   $('#q').value = query;
@@ -274,12 +283,21 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
   document.title = `${query}${state.selection ? ` · ${state.selection.author}` : ''} 검색 — 서울의 서재`;
   syncURL(historyMode);
   saveRecent(state.selection || query);
+  $('#detail-title').textContent = query;
+  $('#detail-author').textContent = state.selection?.author || '';
+  const cover = $('#detail-cover');
+  cover.hidden = !state.selection?.isbn;
+  cover.onerror = () => { cover.hidden = true; };
+  if (state.selection?.isbn) cover.src = 'https://contents.kyobobook.co.kr/sih/fit-in/200x0/pdt/' + state.selection.isbn + '.jpg';
+  else cover.removeAttribute('src');
+  if (!preserve || fresh && !providers?.length) void showRatings(query, state.selection, fresh);
   render();
   try {
     if (!fresh) {
       const cached = await readSearchCache(query, Boolean(state.selection));
       if (requestId !== state.requestId) return;
-      if (cached) {
+      const watched = watchState(state.selection || query).latest;
+      if (cached && !(watched?.searchedAt > cached.searchedAt)) {
         Object.assign(state, { providers: cached.libraryResults, searchedAt: cached.searchedAt, complete: true, fromStorage: true });
         announce(`${query}의 저장된 검색 결과를 불러왔습니다.`);
         return;

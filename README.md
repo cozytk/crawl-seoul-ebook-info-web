@@ -1,17 +1,26 @@
 # 서울의 서재
 
-서울 전자도서관 14곳, 밀리의서재·교보문고 SAM·YES24 크레마클럽, 은평구 공공도서관의 실물도서를 한 번에 검색하는 웹 도구입니다. Express API와 HTML/CSS/vanilla JS로 구성됩니다.
+서울 전자도서관 14곳, 밀리의서재·교보문고 SAM·YES24 크레마클럽, 은평구 공공도서관의 실물도서를 한 번에 검색하는 웹 도구입니다. 선택한 책의 사이트별 독자 평점과 대출·구독·상호대차 경로를 한 화면에 표시합니다.
 
 ## 실행
 
-Node.js 24에서 실행합니다.
+Node.js 24와 Python 3.12 이상에서 실행합니다.
 
 ```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
 npm ci
 npm start
 ```
 
 기본 주소는 `http://localhost:3199`입니다. 다른 포트는 `PORT=3201 npm start`로 지정합니다.
+
+## 읽고 싶은 책과 평점
+
+책장은 기존 브라우저 저장소를 그대로 사용합니다. 대출·상호대차가 가능한 책을 제외하고, Vercel Workflow가 등록한 책의 제목·저자·ISBN으로 24시간마다 소장처를 다시 확인합니다. 도서별 마지막 확인 시각과 결과를 책장에 반영하며, 바로 이용할 수 있게 되거나 사용자가 삭제하면 반복 확인을 끝냅니다.
+
+평점 조회에는 [book-crawling의 공개 도서 수집기와 판본 검증 코드](https://github.com/cozytk/book-crawling/tree/6a5e1df1266b2868718531a58b305f139133c21a)를 사용합니다.
 
 ## 검색과 결과
 
@@ -33,6 +42,8 @@ npm start
 
 | 경로 | 용도 |
 | --- | --- |
+| `/api/ratings?q=제목또는ISBN` | 사이트별 평점·척도·원문 링크와 조회 상태 |
+| `/api/watches` | 도서별 자동 확인 등록, 결과 조회와 취소 |
 | `/api/config/providers` | 지원 검색처와 외부 검색·로그인 주소 |
 | `/api/search?q=쇳돌` | 전체 검색 결과 JSON |
 | `/api/search/stream?q=쇳돌` | `start`, `provider`, `flow`, `done` SSE 이벤트 |

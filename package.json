@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node server.js",
-    "dev": "next dev",
+    "start": "node scripts/serve.mjs",
+    "dev": "node scripts/serve.mjs",
     "verify:ui": "node scripts/verify-ui.mjs",
     "verify:subscriptions": "node scripts/verify-subscriptions.mjs",
     "verify:regressions": "node scripts/verify-regressions.mjs",

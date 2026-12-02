@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ratings_sources"))
-from api.services.crawler_service import crawl_all_stream
+from rating_service.services.crawler_service import crawl_all_stream
 
 
 async def ratings(query):
@@ -34,3 +34,9 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+if __name__ == "__main__":
+    from http.server import ThreadingHTTPServer
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    print(server.server_port, flush=True)
+    server.serve_forever()

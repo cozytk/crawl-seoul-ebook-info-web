@@ -12,7 +12,7 @@ from crawlers.work_identity import resolve_work_identity, WorkIdentity
 from crawlers.transport import SearchTransport, run_parser, active_transport
 from crawlers.utils import is_isbn, author_matches
 from models.book import BookSearchResult, PlatformRating
-from api import platform_cache, source_identity
+from rating_service import platform_cache, source_identity
 from .volume_service import collect_volumes
 
 CRAWLERS = {"aladin": AladinCrawler, "kyobo": KyoboCrawler, "yes24": Yes24Crawler, "sarak": SarakCrawler, "watcha": WatchaCrawler, "goodreads": GoodreadsCrawler, "amazon": AmazonCrawler, "librarything": LibraryThingCrawler}

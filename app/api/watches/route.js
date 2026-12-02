@@ -6,7 +6,16 @@ import { registerTitles } from '../../../public/shelf-model.js';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
-const clientKey = /^[a-f0-9-]{36}$/i;
+const clientKey = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const starts = new Map();
+function canStart(request) {
+  const now = Date.now();
+  const client = request.headers.get('x-vercel-forwarded-for') || request.headers.get('x-forwarded-for') || 'local';
+  for (const [key, bucket] of starts) if (bucket.until <= now) starts.delete(key);
+  const bucket = starts.get(client) || { count: 0, until: now + 60000 };
+  starts.set(client, bucket);
+  return ++bucket.count <= 60;
+}
 const runKey = /^wrun_[a-z0-9_-]{10,100}$/i;
 function ownedRun(request) {
   const id = request.headers.get('authorization')?.replace(/^Bearer /, '');
@@ -15,6 +24,8 @@ function ownedRun(request) {
 export async function POST(request) {
   const origin = request.headers.get('origin');
   if (origin && new URL(origin).host !== new URL(request.url).host && new URL(origin).host !== request.headers.get('host')) return json({}, 403);
+  if (!request.headers.get('content-type')?.includes('application/json')) return json({}, 415);
+  if (!canStart(request)) return json({}, 429);
   const body = await request.json().catch(() => null);
   if (!body || !clientKey.test(body.key) || !body.book || !['object','string'].includes(typeof body.book)) return json({}, 400);
   const [book] = registerTitles([], [body.book]).titles;
