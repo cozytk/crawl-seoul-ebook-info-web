@@ -10,10 +10,10 @@ async function checkBook(book) {
     if (!result[field]) continue;
     const { provider, book: copy, route } = result[field];
     const { providerName, providerId, searchURL, isExternalProvider } = provider;
-    const { title, author, isbn, localLibraryName, subscriptionPlanLabels, detailURL } = copy;
+    const { title, author, isbn, localLibraryName, subscriptionPlanLabels, coverImageURL, detailURL } = copy;
     result[field] = {
       provider: { providerName, providerId, searchURL, isExternalProvider },
-      book: { title, author, isbn, localLibraryName, subscriptionPlanLabels, detailURL }, route
+      book: { title, author, isbn, localLibraryName, subscriptionPlanLabels, coverImageURL, detailURL }, route
     };
   }
   const snapshot = { ...result, searchedAt: new Date().toISOString(), background: true };

@@ -226,10 +226,13 @@ function renderBook(book, showPaid) {
   const result = showPaid ? { ...saved, entry: saved.paid } : saved;
   const canManage = !showPaid || saved.category === 'sam';
   const waiting = queue.has(key) || running.has(key);
-  if (isbn) {
+  const sourceCover = result?.entry?.book.coverImageURL || saved?.paid?.book.coverImageURL;
+  const coverURL = isbn ? 'https://contents.kyobobook.co.kr/sih/fit-in/200x0/pdt/' + isbn + '.jpg' : sourceCover;
+  if (coverURL && /^https?:\/\//i.test(coverURL)) {
     const cover = element('img', 'shelf-cover');
     cover.alt = ''; cover.loading = 'lazy'; cover.decoding = 'async';
-    cover.src = 'https://contents.kyobobook.co.kr/sih/fit-in/200x0/pdt/' + isbn + '.jpg';
+    cover.referrerPolicy = 'no-referrer';
+    cover.src = coverURL;
     cover.onerror = () => { cover.remove(); };
     row.append(cover);
   }
