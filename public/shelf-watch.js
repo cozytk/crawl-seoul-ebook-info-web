@@ -11,7 +11,7 @@ function locked(name, task) {
 }
 async function request(method, id, body) {
   const response = await fetch('/api/watches', {
-    method, cache: 'no-store', signal: AbortSignal.timeout(25000),
+    method, keepalive: method !== 'GET', cache: 'no-store', signal: AbortSignal.timeout(25000),
     headers: { 'Content-Type': 'application/json', ...(id && { Authorization: 'Bearer ' + id }) },
     ...(body && { body: JSON.stringify(body) })
   });

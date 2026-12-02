@@ -239,7 +239,7 @@ function renderBook(book, showPaid) {
   const description = result ? describe(result) : pending;
   row.append(element('p', '', waiting && result ? `${description} · 다시 확인 중` : description));
   if (result?.searchedAt) {
-    const time = element('time', '', `${formatCheckedAt(result.searchedAt)} 확인`);
+    const time = element('time', '', `${formatCheckedAt(result.searchedAt)} ${result.background ? '자동 확인' : '확인'}`);
     time.dateTime = result.searchedAt;
     const stamp = element('p');
     stamp.append(time);
