@@ -96,8 +96,6 @@ h1 { font-size: clamp(28px, 3.2vw, 38px); line-height: 1.35; letter-spacing: -1.
 .suggestion-items button { color: var(--secondary); padding: 10px 0; min-height: 44px; font-size: 12px; }
 .suggestion-items button { min-width: 32px; }
 .suggestion-items button:hover { color: var(--blue); text-decoration: underline; text-underline-offset: 4px; }
-.history-clear { color: var(--muted); font-size: 11px; min-height: 44px; margin-left: auto; flex-shrink: 0; }
-.history-clear:hover { color: var(--ink); }
 .welcome { display: grid; grid-template-columns: .75fr 1.25fr; gap: 48px; border-top: 1px solid var(--line); padding: 38px 0 55px; }
 .welcome-heading { padding-top: 11px; }
 .welcome h2 { font-size: 23px; letter-spacing: -.8px; font-weight: 700; }
@@ -334,7 +332,6 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 @media (max-width: 420px) {
   .mobile-break { display: block; }
-  .history-clear { font-size: 10px; }
   .suggestion-items { column-gap: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {

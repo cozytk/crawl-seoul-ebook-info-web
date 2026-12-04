@@ -1,0 +1,44 @@
+import { syncHistory } from '../../../lib/history-storage.js';
+import { HISTORY_LIMIT, SYNC_CODE_PATTERN, mergeHistory } from '../../../public/history-model.js';
+
+export const dynamic = 'force-dynamic';
+
+const json = (data, status = 200) => Response.json(data, {
+  status, headers: { 'Cache-Control': 'private, no-store', Vary: 'Authorization' }
+});
+
+async function handle(request, write) {
+  const code = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
+  if (!SYNC_CODE_PATTERN.test(code || '')) return json({ error: 'invalid_code' }, 401);
+
+  let incoming;
+  if (write) {
+    const origin = request.headers.get('origin');
+    const host = request.headers.get('host');
+    const sameSite = !origin || origin === new URL(request.url).origin || origin === 'https://' + host ||
+      (!process.env.VERCEL && origin === 'http://' + host);
+    if (!sameSite) return json({}, 403);
+    if (!request.headers.get('content-type')?.startsWith('application/json')) return json({}, 415);
+    let data;
+    try {
+      const body = await request.text();
+      if (body.length > 32_000) return json({}, 413);
+      data = JSON.parse(body);
+    } catch { return json({}, 400); }
+    if (!Array.isArray(data?.entries) || data.entries.length > HISTORY_LIMIT) return json({}, 400);
+    const latest = Date.now() + 60_000;
+    if (data.clearedAt > latest || data.entries.some(entry => entry?.at > latest)) return json({ error: 'clock' }, 400);
+    incoming = mergeHistory(data);
+  }
+
+  try {
+    const history = await syncHistory(code, incoming);
+    return history ? json(history) : json({ error: 'unknown_code' }, 404);
+  } catch (error) {
+    console.warn('History sync storage unavailable', error.name);
+    return json({ error: 'unavailable' }, 503);
+  }
+}
+
+export const GET = request => handle(request, false);
+export const POST = request => handle(request, true);

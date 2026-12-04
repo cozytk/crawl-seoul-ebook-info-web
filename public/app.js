@@ -4,7 +4,8 @@ import { syncWatch, pruneWatches, watchState } from './shelf-watch.js';
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, isSam, previewEntries, sourceIssues, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
 import { classifyTitle, loadShelf, registerTitles, saveShelf } from './shelf-model.js';
 import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, recoverEunpyeongSearch, writeSearchCache } from './search-cache.js';
-import { authorKey, bookIdentity, normalizeBookSelection, titleKey } from './book-identity.js';
+import { bookIdentity, normalizeBookSelection } from './book-identity.js';
+import { mountSearchHistory } from './search-history.js';
 import { mountBookPicker } from './book-picker.js';
 
 const $ = selector => document.querySelector(selector);
@@ -22,7 +23,7 @@ const state = {
   error: '', stopped: false, filters: defaults(), sort: 'relevance', limit: 10, samLimit: 10,
   expanded: new Set(), requestId: 0, controller: null, searchedAt: '', fromStorage: false, retrying: new Set()
 };
-let recent = readRecent();
+let recent = [];
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -88,19 +89,6 @@ function linkToShelf() {
   anchor.href = '/';
   return anchor;
 }
-function readRecent() {
-  try {
-    const items = JSON.parse(localStorage.getItem('seoul-library:recent') || '[]');
-    return Array.isArray(items) ? items.map(item => typeof item === 'string' && item.length <= 80 ? item : normalizeBookSelection(item)).filter(Boolean).slice(0, 4) : [];
-  } catch { return []; }
-}
-const recentKey = book => typeof book === 'string' ? titleKey(book) : `${titleKey(book.title)}:${authorKey(book.author)}`;
-
-function saveRecent(book) {
-  recent = [book, ...recent.filter(item => recentKey(item) !== recentKey(book))].slice(0, 4);
-  try { localStorage.setItem('seoul-library:recent', JSON.stringify(recent)); } catch { /* Search works without storage. */ }
-  renderSuggestions();
-}
 function renderSuggestions() {
   const container = $('#search-suggestions');
   container.replaceChildren(el('span', 'suggestions-label', recent.length ? '최근 검색' : '이런 책은 어때요'));
@@ -111,13 +99,6 @@ function renderSuggestions() {
     items.append(button(selection ? `${query} · ${selection.author}` : query, '', () => search(query, { selection })));
   }
   container.append(items);
-  if (recent.length) container.append(button('지우기', 'history-clear', () => {
-    recent = [];
-    try { localStorage.removeItem('seoul-library:recent'); } catch { /* Optional storage. */ }
-    renderSuggestions();
-    $('#q').focus();
-    announce('최근 검색 기록을 지웠습니다.');
-  }));
 }
 
 const picker = mountBookPicker({
@@ -285,7 +266,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
   document.body.classList.add('has-query');
   document.title = `${query}${state.selection ? ` · ${state.selection.author}` : ''} 검색 — 서울의 서재`;
   syncURL(historyMode);
-  saveRecent(state.selection || query);
+  if (!preserve && historyMode === 'push') searchHistory.record(state.selection || query);
   $('#detail-title').textContent = query;
   $('#detail-author').textContent = state.selection?.author || '';
   const holder = $('#detail-jacket');
@@ -789,7 +770,13 @@ function renderSources() {
   if (focusedKey) [...list.querySelectorAll('[data-focus-key]')].find(node => node.dataset.focusKey === focusedKey)?.focus({ preventScroll: true });
 }
 
-renderSuggestions();
+const searchHistory = mountSearchHistory({
+  update(books) { recent = books; renderSuggestions(); },
+  open(book) {
+    if (typeof book === 'string') search(book);
+    else search(book.title, { selection: book });
+  }
+});
 loadConfig();
 const initialQuery = new URL(location.href).searchParams.get('q')?.trim();
 if (initialQuery) search(initialQuery, { historyMode: 'replace', view: readSearchView(location.href) });

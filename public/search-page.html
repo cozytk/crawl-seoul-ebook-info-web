@@ -43,7 +43,10 @@
         </form>
         <p id="query-error" class="query-error" role="alert" hidden></p>
         <div id="book-picker" class="book-picker" hidden></div>
-        <div id="search-suggestions" class="search-suggestions" aria-label="검색어 제안"></div>
+        <div class="search-recent">
+          <div id="search-suggestions" class="search-suggestions" aria-label="검색어 제안"></div>
+          <button id="open-history" class="text-button" type="button" aria-haspopup="dialog">검색 기록 · 동기화</button>
+        </div>
         </div>
         <section class="book-exhibit" id="book-exhibit" aria-label="내 책장에서 찾아보기" hidden>
           <h2>내 책장에서 찾아보기</h2>
@@ -125,6 +128,37 @@
       <p id="sources-description" class="dialog-description">각 도서관의 회원 자격 또는 서비스 구독이 필요합니다. 이용 조건은 해당 사이트에서 확인해 주세요.</p>
       <div id="sources-list" class="sources-list"><p>검색처 목록을 불러오는 중입니다.</p></div>
       <p class="dialog-footnote">‘결과 없음’은 이번 검색에서 일치하는 자료를 찾지 못했다는 뜻입니다. 연결 오류나 일부 확인 상태는 미소장을 뜻하지 않습니다.</p>
+    </dialog>
+    <dialog id="history-dialog" class="sources-dialog history-dialog" aria-labelledby="history-title">
+      <div class="dialog-header"><h2 id="history-title">검색 기록</h2><button id="close-history" class="button button-quiet" type="button" autofocus>닫기</button></div>
+      <section class="history-settings" aria-labelledby="history-sync-title">
+        <h3 id="history-sync-title">기기 연결</h3>
+        <div id="history-setup">
+          <p>첫 기기에서 연결 코드를 만들고, 다른 브라우저나 홈 화면 앱에서 한 번 붙여넣으세요.</p>
+          <button id="history-create" class="button button-primary" type="button" data-connect-control>연결 코드 만들기</button>
+          <form id="history-connect" class="history-connect">
+            <label for="history-code">이미 받은 연결 코드</label>
+            <div class="history-actions">
+              <input id="history-code" type="text" placeholder="sls1-…" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="80" required data-connect-control />
+              <button type="submit" class="button" data-connect-control>연결</button>
+            </div>
+          </form>
+        </div>
+        <div id="history-connected" hidden>
+          <div class="history-actions">
+            <button id="history-copy" class="button" type="button">코드 복사</button>
+            <button id="history-copy-link" class="button" type="button">연결 링크 복사</button>
+            <button id="history-refresh" class="text-button" type="button">지금 동기화</button>
+          </div>
+          <label class="history-connect" hidden>연결 정보 <input id="history-secret" type="text" readonly spellcheck="false" /></label>
+          <p>코드나 링크를 가진 기기에서 기록을 열 수 있어요.</p>
+          <button id="history-disconnect" class="text-button" type="button">이 기기 연결 해제</button>
+        </div>
+        <p id="history-status" role="status"></p>
+      </section>
+      <div class="history-list-heading"><h3>최근 검색</h3><button id="history-clear-all" class="text-button" type="button">기록 지우기</button></div>
+      <p id="history-empty">아직 검색 기록이 없어요.</p>
+      <ul id="history-items"></ul>
     </dialog>
     <script type="module" src="/app.js"></script>
   </body>

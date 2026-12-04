@@ -1,0 +1,238 @@
+import { emptyHistory, mergeHistory, SYNC_CODE_PATTERN } from './history-model.js';
+
+const HISTORY_KEY = 'seoul-library:history:v1';
+const CODE_KEY = 'seoul-library:history-code:v1';
+const LEGACY_KEY = 'seoul-library:recent';
+const INTERVAL = 45_000;
+
+function read(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function store(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch { /* Keep the current tab usable when site data is disabled. */ }
+}
+
+function readHistory() {
+  try {
+    const saved = read(HISTORY_KEY);
+    if (saved) return mergeHistory(JSON.parse(saved));
+    const legacy = JSON.parse(read(LEGACY_KEY) || '[]');
+    return Array.isArray(legacy)
+      ? mergeHistory({ entries: legacy.slice(0, 4).map((book, index) => ({ book, at: 4 - index })) })
+      : emptyHistory();
+  } catch { return emptyHistory(); }
+}
+
+function newCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return 'sls1-' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+async function exchange(code, state) {
+  const response = await fetch('/api/history-sync', {
+    method: state ? 'POST' : 'GET',
+    headers: { Authorization: 'Bearer ' + code, ...(state && { 'Content-Type': 'application/json' }) },
+    ...(state && { body: JSON.stringify(state), keepalive: true }),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (!response.ok) {
+    throw new Error(response.status === 404
+      ? '연결 코드를 찾을 수 없어요. 연결된 기기에서 동기화한 뒤 코드를 다시 확인해 주세요.'
+      : '서버에 연결하지 못했어요. 기록은 이 기기에 보관했어요.');
+  }
+  return response.json();
+}
+
+export function mountSearchHistory(onChange) {
+  const dialog = document.querySelector('#history-dialog');
+  const status = dialog.querySelector('#history-status');
+  const actions = dialog.querySelector('#history-connected');
+  const setup = dialog.querySelector('#history-setup');
+  const form = dialog.querySelector('#history-connect');
+  const input = dialog.querySelector('#history-code');
+  const secret = dialog.querySelector('#history-secret');
+  let code = read(CODE_KEY);
+  let state = readHistory();
+  let pending;
+  let rerun = false;
+  let busy = false;
+  let message = '';
+
+  function persist(next) {
+    const serialized = JSON.stringify(next);
+    const changed = serialized !== JSON.stringify(state);
+    state = next;
+    if (serialized !== read(HISTORY_KEY)) store(HISTORY_KEY, serialized);
+    if (changed) render();
+  }
+
+  function render() {
+    actions.hidden = !code;
+    setup.hidden = Boolean(code);
+    for (const control of dialog.querySelectorAll('[data-connect-control]')) control.disabled = busy;
+    if (status.textContent !== message) status.textContent = message;
+    dialog.querySelector('#history-clear-all').disabled = !state.entries.length || busy;
+    const list = dialog.querySelector('#history-items');
+    const signature = JSON.stringify(state.entries);
+    if (list.dataset.signature !== signature) {
+      list.replaceChildren(...state.entries.map(({ book }) => {
+        const node = document.createElement('li');
+        const choice = document.createElement('button');
+        choice.type = 'button';
+        choice.className = 'text-button';
+        choice.textContent = typeof book === 'string' ? book : book.title + ' · ' + book.author;
+        choice.addEventListener('click', () => { dialog.close(); onChange.open(book); });
+        node.append(choice);
+        return node;
+      }));
+      list.dataset.signature = signature;
+      onChange.update(state.entries.map(entry => entry.book));
+    }
+    dialog.querySelector('#history-empty').hidden = Boolean(state.entries.length);
+  }
+
+  function synchronize({ quiet = false } = {}) {
+    if (!code || busy) return;
+    if (pending) { if (!quiet) rerun = true; return; }
+    const currentCode = code;
+    const outgoing = mergeHistory(state, readHistory());
+    persist(outgoing);
+    if (!quiet) { message = '동기화 중…'; render(); }
+    pending = exchange(currentCode, outgoing).then(remote => {
+      if (code !== currentCode) return;
+      const current = mergeHistory(state, readHistory());
+      persist(mergeHistory(current, remote));
+      message = '검색 기록이 동기화됐어요.';
+    }).catch(() => {
+      if (code === currentCode) message = '동기화가 지연되고 있어요. 연결되면 다시 시도합니다.';
+    }).finally(() => {
+      pending = null;
+      render();
+      if (rerun) { rerun = false; synchronize(); }
+    });
+    return pending;
+  }
+
+  async function connect(value, create = false) {
+    if (busy || code) return;
+    if (!SYNC_CODE_PATTERN.test(value)) {
+      message = '동기화 코드 전체를 붙여넣어 주세요.';
+      render();
+      return;
+    }
+    busy = true;
+    message = '기록을 가져오는 중…';
+    render();
+    try {
+      const remote = create ? emptyHistory() : await exchange(value);
+      const outgoing = mergeHistory(state, readHistory(), remote);
+      const updated = await exchange(value, outgoing);
+      code = value;
+      store(CODE_KEY, code);
+      persist(mergeHistory(state, readHistory(), updated));
+      input.value = '';
+      message = read(CODE_KEY) === code
+        ? '이 기기를 연결했어요.'
+        : '이 탭에서 연결했어요. 브라우저에서 사이트 저장을 허용하면 다음에도 연결이 유지돼요.';
+      if (create) showCode();
+    } catch (error) {
+      message = error.message;
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  function showCode() {
+    secret.value = code || '';
+    secret.closest('label').hidden = !code;
+  }
+
+  async function copy(link = false) {
+    if (!code) return;
+    const url = new URL('/search', location.origin);
+    url.hash = 'history-sync=' + code;
+    const value = link ? url.href : code;
+    try {
+      await navigator.clipboard.writeText(value);
+      message = link ? '연결 링크를 복사했어요.' : '연결 코드를 복사했어요.';
+    } catch {
+      showCode();
+      secret.value = value;
+      secret.focus();
+      secret.select();
+      message = '선택된 내용을 복사해 주세요.';
+    }
+    render();
+  }
+
+  document.querySelector('#open-history').addEventListener('click', () => {
+    dialog.showModal();
+    synchronize({ quiet: true });
+  });
+  dialog.querySelector('#close-history').addEventListener('click', () => dialog.close());
+  dialog.querySelector('#history-create').addEventListener('click', () => void connect(newCode(), true));
+  dialog.querySelector('#history-copy').addEventListener('click', () => void copy());
+  dialog.querySelector('#history-copy-link').addEventListener('click', () => void copy(true));
+  dialog.querySelector('#history-refresh').addEventListener('click', () => synchronize());
+  dialog.querySelector('#history-disconnect').addEventListener('click', () => {
+    code = null;
+    store(CODE_KEY, null);
+    showCode();
+    message = '이 기기의 연결을 해제했어요. 이 기기에 저장한 기록은 남아 있어요.';
+    render();
+  });
+  dialog.querySelector('#history-clear-all').addEventListener('click', () => {
+    if (!window.confirm(code ? '연결된 모든 기기의 검색 기록을 지울까요?' : '이 기기의 검색 기록을 지울까요?')) return;
+    const previous = mergeHistory(state, readHistory());
+    persist({ clearedAt: Math.max(Date.now(), previous.clearedAt + 1, (previous.entries[0]?.at || 0) + 1), entries: [] });
+    message = '검색 기록을 지웠어요.';
+    render();
+    synchronize();
+  });
+  form.addEventListener('submit', event => { event.preventDefault(); void connect(input.value.trim()); });
+
+  render();
+  const invite = new URLSearchParams(location.hash.slice(1)).get('history-sync');
+  if (invite !== null) {
+    const url = new URL(location.href);
+    url.hash = '';
+    history.replaceState(history.state, '', url);
+    dialog.showModal();
+    if (code && invite !== code) {
+      message = '이 기기는 이미 연결되어 있어요. 다른 기록을 연결하려면 이 기기의 연결부터 해제해 주세요.';
+      render();
+    } else if (code) synchronize();
+    else void connect(invite);
+  } else synchronize({ quiet: true });
+  window.addEventListener('online', () => synchronize());
+  window.addEventListener('pageshow', () => synchronize({ quiet: true }));
+  window.addEventListener('storage', event => {
+    if (event.key === HISTORY_KEY) {
+      persist(mergeHistory(state, readHistory()));
+    } else if (event.key === CODE_KEY) {
+      code = read(CODE_KEY);
+      showCode();
+      if (code) synchronize();
+      else { message = '이 기기의 연결을 해제했어요.'; render(); }
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) synchronize({ quiet: true });
+  });
+  setInterval(() => { if (!document.hidden) synchronize({ quiet: true }); }, INTERVAL);
+  return {
+    record(book) {
+      const previous = mergeHistory(state, readHistory());
+      persist(mergeHistory(previous, {
+        entries: [{ book, at: Math.max(Date.now(), (previous.entries[0]?.at || 0) + 1, previous.clearedAt + 1) }]
+      }));
+      synchronize();
+    }
+  };
+}
