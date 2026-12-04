@@ -114,12 +114,12 @@ export function mountSearchHistory(onChange) {
     if (!quiet) { message = '동기화 중…'; render(); }
     pending = (async () => {
       let remote = await exchange(currentCode, outgoing, device);
-      if (retry && JSON.stringify(remote) === JSON.stringify(outgoing)) {
+      if (retry) {
         for (const delay of [700, 1700]) {
           await wait(delay);
           if (code !== currentCode) return;
           remote = await exchange(currentCode, mergeHistory(state, readHistory(), remote), device);
-          if (JSON.stringify(remote) !== JSON.stringify(outgoing)) break;
+          persist(mergeHistory(state, readHistory(), remote));
         }
       }
       if (code !== currentCode) return;
