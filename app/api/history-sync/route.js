@@ -11,6 +11,8 @@ async function handle(request, write) {
   const code = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
   if (!SYNC_CODE_PATTERN.test(code || '')) return json({ error: 'invalid_code' }, 401);
 
+  const device = request.headers.get('x-history-device') || 'legacy';
+  if (!/^[A-Za-z0-9_-]{6,40}$/.test(device)) return json({}, 400);
   let incoming;
   if (write) {
     const origin = request.headers.get('origin');
@@ -32,7 +34,7 @@ async function handle(request, write) {
   }
 
   try {
-    const history = await syncHistory(code, incoming);
+    const history = await syncHistory(code, incoming, device);
     return history ? json(history) : json({ error: 'unknown_code' }, 404);
   } catch (error) {
     console.warn('History sync storage unavailable', error.name);

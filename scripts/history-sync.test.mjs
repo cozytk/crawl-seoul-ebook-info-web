@@ -5,9 +5,9 @@ import { GET, POST } from '../app/api/history-sync/route.js';
 import { mergeHistory } from '../public/history-model.js';
 
 const group = () => 'sls1-' + randomBytes(24).toString('base64url');
-const request = (code, state) => new Request('https://example.org/api/history-sync', {
+const request = (code, state, device = 'desktop') => new Request('https://example.org/api/history-sync', {
   method: state ? 'POST' : 'GET',
-  headers: { Authorization: 'Bearer ' + code, ...(state && { 'Content-Type': 'application/json' }) },
+  headers: { Authorization: 'Bearer ' + code, 'X-History-Device': device, ...(state && { 'Content-Type': 'application/json' }) },
   ...(state && { body: JSON.stringify(state) })
 });
 const record = (book, at) => ({ entries: [{ book, at }] });
@@ -32,7 +32,7 @@ test('history API isolates codes and preserves concurrent searches and a shared 
   assert.equal((await POST(request(code, first))).status, 200);
   await Promise.all([
     POST(request(code, record('맥 검색', earlier + 1))),
-    POST(request(code, record('아이폰 검색', earlier + 2)))
+    POST(request(code, record('아이폰 검색', earlier + 2), 'iphone'))
   ]);
   const shared = await GET(request(code));
   assert.equal(shared.headers.get('cache-control'), 'private, no-store');

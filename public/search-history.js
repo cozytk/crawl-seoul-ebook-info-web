@@ -2,8 +2,10 @@ import { emptyHistory, mergeHistory, SYNC_CODE_PATTERN } from './history-model.j
 
 const HISTORY_KEY = 'seoul-library:history:v1';
 const CODE_KEY = 'seoul-library:history-code:v1';
+const DEVICE_KEY = 'seoul-library:history-device:v1';
 const LEGACY_KEY = 'seoul-library:recent';
-const INTERVAL = 45_000;
+const INTERVAL = 30_000;
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function read(key) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -32,18 +34,20 @@ function newCode() {
   return 'sls1-' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
 }
 
-async function exchange(code, state) {
+async function exchange(code, state, device) {
   const response = await fetch('/api/history-sync', {
     method: state ? 'POST' : 'GET',
-    headers: { Authorization: 'Bearer ' + code, ...(state && { 'Content-Type': 'application/json' }) },
+    headers: { Authorization: 'Bearer ' + code, 'X-History-Device': device, ...(state && { 'Content-Type': 'application/json' }) },
     ...(state && { body: JSON.stringify(state), keepalive: true }),
     cache: 'no-store',
     signal: AbortSignal.timeout(10_000)
   });
   if (!response.ok) {
-    throw new Error(response.status === 404
+    const error = new Error(response.status === 404
       ? '연결 코드를 찾을 수 없어요. 연결된 기기에서 동기화한 뒤 코드를 다시 확인해 주세요.'
       : '서버에 연결하지 못했어요. 기록은 이 기기에 보관했어요.');
+    error.status = response.status;
+    throw error;
   }
   return response.json();
 }
@@ -58,8 +62,10 @@ export function mountSearchHistory(onChange) {
   const secret = dialog.querySelector('#history-secret');
   let code = read(CODE_KEY);
   let state = readHistory();
+  const device = read(DEVICE_KEY) || newCode().slice(5);
+  store(DEVICE_KEY, device);
   let pending;
-  let rerun = false;
+  let rerun;
   let busy = false;
   let message = '';
 
@@ -96,24 +102,39 @@ export function mountSearchHistory(onChange) {
     dialog.querySelector('#history-empty').hidden = Boolean(state.entries.length);
   }
 
-  function synchronize({ quiet = false } = {}) {
+  function synchronize({ quiet = false, retry = false } = {}) {
     if (!code || busy) return;
-    if (pending) { if (!quiet) rerun = true; return; }
+    if (pending) {
+      if (!quiet) rerun = { retry: retry || rerun?.retry };
+      return;
+    }
     const currentCode = code;
     const outgoing = mergeHistory(state, readHistory());
     persist(outgoing);
     if (!quiet) { message = '동기화 중…'; render(); }
-    pending = exchange(currentCode, outgoing).then(remote => {
+    pending = (async () => {
+      let remote = await exchange(currentCode, outgoing, device);
+      if (retry && JSON.stringify(remote) === JSON.stringify(outgoing)) {
+        for (const delay of [700, 1700]) {
+          await wait(delay);
+          if (code !== currentCode) return;
+          remote = await exchange(currentCode, mergeHistory(state, readHistory(), remote), device);
+          if (JSON.stringify(remote) !== JSON.stringify(outgoing)) break;
+        }
+      }
       if (code !== currentCode) return;
-      const current = mergeHistory(state, readHistory());
-      persist(mergeHistory(current, remote));
+      persist(mergeHistory(state, readHistory(), remote));
       message = '검색 기록이 동기화됐어요.';
-    }).catch(() => {
+    })().catch(() => {
       if (code === currentCode) message = '동기화가 지연되고 있어요. 연결되면 다시 시도합니다.';
     }).finally(() => {
       pending = null;
       render();
-      if (rerun) { rerun = false; synchronize(); }
+      if (rerun) {
+        const next = rerun;
+        rerun = undefined;
+        synchronize(next);
+      }
     });
     return pending;
   }
@@ -129,9 +150,16 @@ export function mountSearchHistory(onChange) {
     message = '기록을 가져오는 중…';
     render();
     try {
-      const remote = create ? emptyHistory() : await exchange(value);
+      let remote = emptyHistory();
+      if (!create) {
+        for (const delay of [0, 700, 1700]) {
+          if (delay) await wait(delay);
+          try { remote = await exchange(value, undefined, device); break; }
+          catch (error) { if (error.status !== 404 || delay === 1700) throw error; }
+        }
+      }
       const outgoing = mergeHistory(state, readHistory(), remote);
-      const updated = await exchange(value, outgoing);
+      const updated = await exchange(value, outgoing, device);
       code = value;
       store(CODE_KEY, code);
       persist(mergeHistory(state, readHistory(), updated));
@@ -179,7 +207,7 @@ export function mountSearchHistory(onChange) {
   dialog.querySelector('#history-create').addEventListener('click', () => void connect(newCode(), true));
   dialog.querySelector('#history-copy').addEventListener('click', () => void copy());
   dialog.querySelector('#history-copy-link').addEventListener('click', () => void copy(true));
-  dialog.querySelector('#history-refresh').addEventListener('click', () => synchronize());
+  dialog.querySelector('#history-refresh').addEventListener('click', () => synchronize({ retry: true }));
   dialog.querySelector('#history-disconnect').addEventListener('click', () => {
     code = null;
     store(CODE_KEY, null);
