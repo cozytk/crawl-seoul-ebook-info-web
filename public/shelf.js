@@ -20,6 +20,7 @@ const running = new Set();
 let titles = loadShelf();
 let removed;
 let pauseUntil = 0;
+let resumeTimer;
 let view = 'all';
 const filters = { all: null, available: ['borrowed', 'now', 'mutual'], waiting: ['reserve', 'unavailable', 'check', 'sam'], sam: ['sam'] };
 
@@ -35,7 +36,67 @@ function updateWatch(book) {
   });
 }
 
+const mobile = matchMedia('(max-width: 760px)');
+const dialog = $('#reading-dialog');
+const readingTrigger = $('#reading-trigger');
+const changeBar = $('#shelf-change');
+let changedKey;
+function placeFilter() {
+  if (mobile.matches) dialog.querySelector('form').before(readingFilter);
+  else {
+    dialog.close();
+    $('.shelf-index').prepend(readingFilter);
+  }
+}
+mobile.addEventListener('change', placeFilter);
+placeFilter();
+readingTrigger.addEventListener('click', () => {
+  readingTrigger.focus({ preventScroll: true });
+  dialog.showModal();
+});
+dialog.addEventListener('click', event => {
+  if (event.target === dialog && event.clientY < dialog.getBoundingClientRect().top) dialog.close();
+});
+dialog.addEventListener('close', () => {
+  if (mobile.matches && $('.catalog-list').getBoundingClientRect().top < 0) $('.catalog-list').scrollIntoView();
+});
+$('#recent-toggle').addEventListener('click', event => {
+  const toggle = event.currentTarget;
+  toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+});
+for (const option of readingOptions) option.parentElement.append(element('span', 'reading-count'));
+for (const preset of ['all', 'planned']) {
+  $('#select-' + preset).addEventListener('click', () => {
+    for (const option of readingOptions) option.checked = preset === 'all' || option.value === preset;
+    render();
+  });
+}
 readingFilter.addEventListener('change', render);
+
+function showChange(message, key) {
+  feedback('');
+  changeBar.hidden = false;
+  changeBar.querySelector('p').textContent = message;
+  changedKey = key;
+  $('#view-changed').hidden = !key;
+  undo.hidden = !!key;
+  (key ? $('#view-changed') : undo).focus({ preventScroll: true });
+}
+$('#dismiss-change').addEventListener('click', () => {
+  changeBar.hidden = true;
+  (mobile.matches ? readingTrigger : $('#select-all')).focus();
+});
+function revealBook(key) {
+  changeBar.hidden = true;
+  const book = titles.find(item => shelfBookKey(item) === key);
+  if (!book) return;
+  readingOptions.find(input => input.value === readingStatus(book)).checked = true;
+  $('[data-view="all"]').click();
+  const row = [...document.querySelectorAll('.shelf-lane:not([hidden]) .shelf-book')].find(row => row.dataset.bookKey === key);
+  row?.scrollIntoView({ block: 'center' });
+  row?.querySelector('.book-title-link').focus({ preventScroll: true });
+}
+$('#view-changed').addEventListener('click', () => revealBook(changedKey));
 document.querySelector('.shelf-filters').addEventListener('click', event => {
   const button = event.target.closest('[data-view]');
   if (!button) return;
@@ -72,7 +133,7 @@ function markReadingStatus(book, status) {
   if (isReadingActive(updated) && !isReadingActive(previous)) enqueue([updated], true);
   else void updateWatch(updated);
   render();
-  feedback(`‘${shelfBook(book).title}’을(를) ‘${READING_STATES[status]}’ 상태로 표시했어요.${notice}`);
+  showChange(`${shelfBook(book).title} · ${READING_STATES[status]}${notice}`, key);
 }
 
 function register(lines, field) {
@@ -94,7 +155,20 @@ function register(lines, field) {
   if (update.invalid.length) messages.push('등록하지 못한 제목은 글자나 숫자를 포함해 80자 이하로 입력해 주세요.');
   feedback(messages.join(' ') || '책 제목을 입력해 주세요.');
   if (update.added || update.updated || update.duplicates || field === bulk) field.value = update.invalid.join('\n');
-  field.focus();
+  if (update.added) {
+    readingOptions.find(input => input.value === 'planned').checked = true;
+    $('[data-view="all"]').click();
+    changeBar.hidden = true;
+    const latest = shelfBookKey(titles.at(-1));
+    const jump = element('button', 'text-button', '담은 책 보기');
+    jump.type = 'button';
+    jump.addEventListener('click', () => revealBook(latest));
+    $('#shelf-feedback').append(' ', jump);
+  }
+  if (mobile.matches && !update.invalid.length) {
+    if (field === bulk) $('#shelf-bulk').open = false;
+    $('#shelf-add button').focus({ preventScroll: true });
+  } else field.focus();
 }
 
 const picker = mountBookPicker({
@@ -128,8 +202,7 @@ function remove(book) {
   queue.delete(key);
   undo.hidden = false;
   render();
-  undo.focus();
-  feedback(`‘${shelfBook(book).title}’을(를) 목록에서 삭제했어요.${persist()}`);
+  showChange(`${shelfBook(book).title} · 삭제됨${persist()}`);
   void pruneWatches();
 }
 
@@ -144,8 +217,7 @@ undo.addEventListener('click', () => {
   }
   removed = null;
   undo.hidden = true;
-  render();
-  input.focus();
+  revealBook(shelfBookKey(book));
 });
 
 function enqueue(items, fresh = false) {
@@ -165,7 +237,15 @@ function applyTitles(items) {
 }
 
 function pump() {
-  while (pauseUntil <= Date.now() && running.size < 2 && queue.size) {
+  clearTimeout(resumeTimer);
+  const wait = pauseUntil - Date.now();
+  if (wait > 0) {
+    // A timer can wake before the wall-clock deadline. Always schedule the remainder.
+    resumeTimer = setTimeout(pump, Math.max(wait, 50));
+    render();
+    return;
+  }
+  while (running.size < 2 && queue.size) {
     const [key, { book, fresh }] = queue.entries().next().value;
     queue.delete(key);
     running.add(key);
@@ -202,8 +282,7 @@ async function lookup(book, fresh) {
     const response = await fetch(`/api/search?${params}`, { signal: AbortSignal.timeout(30000) });
     if (response.status === 429) {
       const delay = Math.max(Number(response.headers.get('retry-after')) || 60, 1) * 1000;
-      pauseUntil = Date.now() + delay;
-      setTimeout(pump, delay);
+      pauseUntil = Math.max(pauseUntil, Date.now() + delay);
       if (titles.some(item => shelfBookKey(item) === key && isReadingActive(item))) queue.set(key, { book, fresh });
       return;
     }
@@ -294,9 +373,10 @@ function bookManagement(book, name) {
     if (!menu.open) return;
     const bounds = summary.getBoundingClientRect();
     const below = window.innerHeight - bounds.bottom;
-    const opensUp = below < panel.scrollHeight && bounds.top > below;
+    const above = bounds.top - $('.shelf-results-heading').offsetHeight;
+    const opensUp = below < panel.scrollHeight && above > below;
     menu.classList.toggle('opens-up', opensUp);
-    panel.style.maxHeight = `${Math.max(90, Math.floor((opensUp ? bounds.top : below) - 8))}px`;
+    panel.style.maxHeight = `${Math.max(90, Math.floor((opensUp ? above : below) - 8))}px`;
   });
   menu.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !menu.open) return;
@@ -332,7 +412,12 @@ function renderBook(book, showPaid) {
   info.append(heading);
   const credit = displayAuthor(book, result?.entry?.book.author);
   if (credit) info.append(element('p', 'book-credit', credit));
-  row.append(jacket(title, coverURL(book, sourceBook), 'shelf-cover'), info);
+  const cover = element('a', 'shelf-cover-link');
+  cover.href = titleLink.href;
+  cover.tabIndex = -1;
+  cover.setAttribute('aria-hidden', 'true');
+  cover.append(jacket(title, coverURL(book, sourceBook), 'shelf-cover'));
+  row.append(cover, info);
   const pending = pauseUntil > Date.now() ? '잠시 후 다시 확인해요.' : '이용 상태 확인 중…';
   const description = result ? describe(result) : pending;
   if (checksAvailability) info.append(element('p', 'book-access', waiting && result ? `${description} · 다시 확인 중` : description));
@@ -356,7 +441,7 @@ function renderBook(book, showPaid) {
       if (['http:', 'https:'].includes(url.protocol)) {
         const label = provider.providerId === 'millie' ? '밀리에서 읽기' : routeActions[route];
         const link = textLink(label, url.href, route);
-        if (provider.providerId === 'millie') link.setAttribute('aria-label', '밀리의서재에서 읽기');
+        link.setAttribute('aria-label', `${title} ${label} (새 창)`);
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         links.append(link);
@@ -365,7 +450,7 @@ function renderBook(book, showPaid) {
   }
   const search = textLink('평점·이용 방법', bookURL(book, sourceBook));
   const name = author ? `${title} · ${author}` : title;
-  search.setAttribute('aria-label', `${name} 검색 결과`);
+  search.setAttribute('aria-label', `${name} 평점·이용 방법`);
   links.append(search);
   if (checksAvailability && canManage && (result?.incomplete || result?.refreshFailed) && !waiting) {
     const retry = element('button', 'text-button', '다시 확인');
@@ -391,7 +476,7 @@ function render() {
   const keys = activeSelection.map(shelfBookKey);
   const checking = keys.some(key => queue.has(key) || running.has(key));
   const finished = keys.filter(key => results.has(key) && !queue.has(key) && !running.has(key)).length;
-  displayBooks($('#book-exhibit'), filtered, item => {
+  displayBooks($('#book-exhibit'), titles, item => {
     const result = results.get(shelfBookKey(item));
     return result?.entry?.book || result?.paid?.book;
   });
@@ -407,6 +492,17 @@ function render() {
     option.querySelector('.filter-count').textContent = total;
     option.setAttribute('aria-label', `${option.firstChild.textContent.trim()} ${total}권`);
   }
+  const stateCounts = {};
+  for (const book of titles) {
+    const status = readingStatus(book);
+    stateCounts[status] = (stateCounts[status] || 0) + 1;
+  }
+  for (const option of readingOptions) option.nextElementSibling.textContent = stateCounts[option.value] || 0;
+  const selected = [...selectedStates];
+  readingTrigger.textContent = selected.length === readingOptions.length ? '모든 상태'
+    : selected.length === 1 ? READING_STATES[selected[0]] : selected.length ? `상태 ${selected.length}개` : '상태 선택';
+  readingTrigger.setAttribute('aria-label', '독서 상태 · ' + readingTrigger.textContent);
+  dialog.querySelector('form button').textContent = `${counts[view]}권 보기`;
   $('#shelf-count').textContent = `${counts[view]}권`;
   $('#filter-empty').hidden = !titles.length || counts[view] > 0;
   $('#filter-empty-message').textContent = !selectedStates.size ? '독서 상태를 하나 이상 선택해 주세요.'
@@ -460,7 +556,7 @@ function render() {
     failures ? `자동 확인 연결 대기 · ${failures}권` : ''
   ].filter(Boolean).join(' ／ ');
   if (replacement) replacement.focus({ preventScroll: true });
-  else if (focusedAction === 'reading-status') (readingOptions.find(option => option.checked) || readingOptions[0]).focus({ preventScroll: true });
+  else if (focusedAction === 'reading-status') (mobile.matches ? readingTrigger : readingOptions[0]).focus({ preventScroll: true });
 }
 
 $('#show-all-books').addEventListener('click', () => {

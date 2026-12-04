@@ -24,6 +24,7 @@ try {
     ratings: [{ platform: 'kyobo', rating: 9, rating_scale: 10 }], statuses: { yes24: 'timeout' }
   } }));
   await page.goto(origin + '/');
+  await page.locator('#recent-toggle').click();
   const cover = page.locator('#book-exhibit a').first();
   await expect(cover).toHaveAccessibleName('테오');
   await cover.click();
@@ -39,6 +40,7 @@ try {
   await page.locator('#save-search-title').click();
   await expect(page.locator('#save-search-feedback')).toContainText('담았어요');
   await page.locator('#save-search-feedback a').click();
+  await page.locator('#recent-toggle').click();
   await expect(page.locator('#book-exhibit a').first()).toHaveAccessibleName('바이브');
   await expect(page.locator('[data-view="all"]')).toHaveAccessibleName('전체 2권');
   await page.locator('[data-view="sam"]').click();

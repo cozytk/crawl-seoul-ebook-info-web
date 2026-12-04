@@ -10,7 +10,14 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
   const fallback = document.createElement('button');
   fallback.className = 'text-button book-picker-fallback';
   fallback.type = 'button';
-  panel.append(status, options, fallback);
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.className = 'icon-button';
+  dismiss.textContent = '×';
+  dismiss.setAttribute('aria-label', '도서 후보 닫기');
+  dismiss.addEventListener('click', () => { close(); input.focus(); });
+  panel.append(fallback, dismiss, status, options);
+  input.setAttribute('aria-controls', panel.id);
 
   const known = new Map();
   let activeQuery = '';
@@ -28,7 +35,8 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
 
   function render(books) {
     options.replaceChildren();
-    status.textContent = books.length ? '찾는 책의 제목과 저자를 확인하고 선택하세요.' : '일치하는 도서 후보가 없어요.';
+    options.scrollTop = 0;
+    status.textContent = books.length ? '표지와 저자를 확인해 판본을 골라 주세요.' : '일치하는 도서 후보가 없어요.';
     for (const book of books) {
       const li = document.createElement('li');
       const button = document.createElement('button');
@@ -57,7 +65,6 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
       button.append(cover, info);
       button.addEventListener('click', () => {
         close();
-        input.focus({ preventScroll: true });
         chooseBook(book);
       });
       li.append(button);
@@ -70,6 +77,7 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
     activeQuery = query;
     fallback.textContent = `‘${query}’ ${queryLabel}`;
     options.replaceChildren();
+    options.scrollTop = 0;
     panel.hidden = false;
     if (known.has(query)) {
       render(known.get(query));
@@ -112,13 +120,15 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
     event.preventDefault();
     const query = input.value.trim();
     if (composing || !query) return;
-    if (query !== activeQuery || panel.hidden) void lookup(query);
-    else panel.querySelector('li button, .book-picker-fallback').focus();
+    if (query !== activeQuery || panel.hidden) {
+      void lookup(query);
+      if (matchMedia('(pointer: coarse)').matches) input.blur();
+    }
+    (options.querySelector('button') || fallback).focus();
   });
   fallback.addEventListener('click', () => {
     const query = activeQuery;
     close();
-    input.focus({ preventScroll: true });
     useQuery(query);
   });
   for (const control of [input, panel]) {
@@ -130,7 +140,7 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
         input.focus();
       }
       if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-      const stops = [input, ...panel.querySelectorAll('button')];
+      const stops = [input, fallback, ...options.querySelectorAll('button')];
       const index = stops.indexOf(document.activeElement);
       const next = stops[index + (event.key === 'ArrowDown' ? 1 : -1)];
       if (next) {

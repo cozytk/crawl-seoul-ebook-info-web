@@ -1,72 +1,43 @@
 ---
 name: 서울의 서재
-description: 책장과 도서 검색에 적용한 표지·활자·이용 상태의 표현 규칙
+description: 책장과 도서 검색 화면
 colors:
-  accent: "#a52f28"
-  accent-hover: "#81251f"
-  page: "#fbfaf7"
-  paper: "#fffefa"
-  ink: "#252421"
-  muted: "#68645e"
-  line: "#d9d4ca"
-  available: "#275b46"
-  attention: "#795218"
-typography:
-  display:
-    fontFamily: "Seojae Display, Nanum Myeongjo, Noto Serif CJK KR, Batang, serif"
-    fontSize: "clamp(38px, 4.8vw, 67px)"
-    fontWeight: 700
-    lineHeight: 1.18
-    letterSpacing: "-0.04em"
-  body:
-    fontFamily: "Pretendard Variable, Pretendard, -apple-system, BlinkMacSystemFont, Apple SD Gothic Neo, Noto Sans KR, Malgun Gothic, sans-serif"
-    fontSize: "15px"
-    lineHeight: 1.6
-rounded:
-  control: "3px"
-  jacket: "1px"
-components:
-  search-submit:
-    textColor: "#ffffff"
-    backgroundColor: "{colors.accent}"
-    height: "44px"
-    rounded: "{rounded.control}"
-  search-field:
-    backgroundColor: "{colors.paper}"
-    rounded: "{rounded.control}"
-  current-tab:
-    textColor: "{colors.ink}"
-  available-route:
-    textColor: "#ffffff"
-    backgroundColor: "{colors.available}"
-  rating-score:
-    textColor: "{colors.accent}"
+  page: "#ffffff"
+  ink: "#172329"
+  secondary: "#44555b"
+  muted: "#596b70"
+  line: "#d9e2e3"
+  accent: "#00695d"
+  accent-hover: "#004e46"
+  available: "#00695d"
+  attention: "#8a5107"
 ---
 
-# 서울의 서재 카탈로그
+# 서울의 서재
 
-## Overview
+독자는 표지와 저자로 판본을 구분하고, 이용 가능한 경로를 고른다. 서비스 이름과 책 제목은 기기에 설치된 한글 고딕으로 표시한다. 흰 바탕에서 표지 색을 살리고, 표지가 없을 때는 제목을 보여준다. 청록색은 현재 선택과 바로 이용 가능한 경로에, 황갈색은 예약·확인 필요 상태에 쓴다. 색 옆에는 항상 상태 이름을 표시한다.
 
-독자는 표지와 저자로 판본을 고르고, 책장에서 읽을 수 있는 곳을 찾는다. 책장과 검색 화면은 같은 제목 활자와 입력창을 사용한다.
+## 책장
 
-## Colors
+- 처음에는 ‘읽을 예정’인 책을 보여준다. 독서 상태와 이용 상태는 별개다. 독서 상태별 권수는 책장 전체를 기준으로, 이용 상태별 권수는 선택한 독서 상태를 기준으로 센다. SAM 유료 옵션은 다른 경로와 중복될 수 있다.
+- 760px 이하에서는 최근 담은 표지를 접고 첫 책과 이용 링크를 먼저 보여준다. 독서 상태는 하단 대화상자에서 여러 개를 고른다. 데스크톱에서는 같은 선택 항목을 목록 왼쪽에 표시한다.
+- 상태를 변경해 책이 현재 목록에서 사라져도 ‘보기’로 이동할 수 있다. 삭제 직후에는 ‘삭제 취소’를 제공한다. 최근 담은 책은 독서 상태와 관계없이 등록 순서로 표시한다.
 
-붉은 잉크색은 검색·등록 버튼, 현재 탭의 밑줄과 평점 숫자에 쓴다. 짙은 녹색은 바로 이용 가능한 경로에, 황갈색은 확인이 더 필요한 안내에 쓴다. 상태 이름과 확인 시각을 글자로 함께 표시한다.
+## 검색
 
-## Typography
+- 판본 목록 위에 키워드 검색과 닫기를 둔다. 책을 고르면 제목으로 포커스를 옮긴다.
+- 판본을 선택했고 구독 서비스가 추천되면, 현재 필터와 판본에 맞는 도서관 전자책과 실물도서 이용 경로도 하나씩 표시한다. 키워드 검색에서는 관련 책을 같은 판본의 대안으로 표시하지 않는다.
+- 이용 방법, 사이트별 평점, 전체 소장처 사이를 고정 메뉴로 이동한다. 평점에는 원래 척도와 평가 수를 붙이며, 미확인 사이트는 사유를 펼쳐 볼 수 있다.
+- 메뉴와 주요 버튼은 최소 높이 44px, 입력과 선택 상자는 16px를 기준으로 한다. 낮은 가로 화면에서는 메뉴를 고정하지 않는다.
 
-화면 제목과 서점 이름에는 한글 명조를 쓴다. 책장 행의 제목은 고딕 18px, 모바일에서는 16px로 표시한다. 저자와 확인 시각은 더 작게 두고, 평점은 점수 옆에 원래 척도를 붙인다.
+## 브라우저 검증
 
-## Layout
+Node 22.12 이상과 앱 실행 환경을 준비하고 서버를 시작한 뒤 아래 명령을 실행한다. 다른 포트에서는 BASE_URL을 지정한다.
 
-데스크톱의 콘텐츠 폭은 최대 1216px이다. 첫 줄에는 제목 입력과 최근 담은 표지를 나란히 놓는다. 책장 목록의 왼쪽에는 이용 상태별 권수를 둔다. 760px 이하에서는 등록창, 표지, 목록 순서로 쌓고 상태 필터를 목록 위 가로 탭으로 옮긴다.
+```sh
+npx playwright install chromium webkit
+npm run verify:mobile
+npm run verify:ui
+```
 
-## Elevation & Depth
-
-가는 선으로 목록 행을 나눈다. 전시된 표지는 선반에 맞춰 정렬하며, 포인터를 올리거나 키보드 포커스를 보내면 표지가 4px 올라간다.
-
-## Components
-
-- **표지와 책 제목**은 해당 판본의 검색 결과로 연결한다. 표지가 없으면 책 제목을 같은 자리에 표시한다.
-- **검색창**에서는 입력과 실행 버튼을 한 테두리 안에 둔다. 입력에 포커스가 들어오면 바깥쪽에 붉은 윤곽선을 표시한다.
-- **검색 결과**에서는 바로 이용할 곳을 먼저 제시한다. 평점은 같은 열에 정렬하고 평가 수와 원문 링크를 함께 둔다. 미확인 사이트는 펼쳐서 사유를 확인할 수 있다.
+첫 검사는 도서 및 평점 응답을 고정하고 자동 확인 서버 요청을 차단한다. Chromium과 WebKit에서 320×568, 402×681, 402×874, 768×1024, 1440×900을 검사한다. 402×681에서는 주요 화면을 test-results에 저장하고 axe로 자동 접근성 검사를 한다. 두 번째 검사는 실물도서 검색, 필터, 재시도, 캐시와 공유 동작을 확인한다. 실제 도서관 응답과 기기별 키보드 동작은 별도로 확인한다.

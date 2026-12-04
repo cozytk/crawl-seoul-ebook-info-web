@@ -4,7 +4,7 @@ import { syncWatch, pruneWatches, watchState } from './shelf-watch.js';
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, isSam, previewEntries, sourceIssues, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
 import { classifyTitle, loadShelf, registerTitles, saveShelf } from './shelf-model.js';
 import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, recoverEunpyeongSearch, writeSearchCache } from './search-cache.js';
-import { bookIdentity, normalizeBookSelection } from './book-identity.js';
+import { bookIdentity, normalizeBookSelection, titleKey } from './book-identity.js';
 import { mountSearchHistory } from './search-history.js';
 import { mountBookPicker } from './book-picker.js';
 
@@ -64,6 +64,13 @@ function link(text, url, className = '', accessibleName = '') {
 }
 function announce(message) { $('#announcement').textContent = message; }
 
+function updateSaveButton() {
+  const saved = registerTitles(loadShelf(), [state.selection || state.query]).duplicates > 0;
+  const trigger = $('#save-search-title');
+  trigger.textContent = saved ? '담음' : '담기';
+  trigger.setAttribute('aria-label', saved ? '내 책장에 담음' : '내 책장에 담기');
+  trigger.classList.toggle('is-saved', saved);
+}
 function saveTitle(book) {
   const title = typeof book === 'string' ? book : `${book.title} · ${book.author}`;
   const result = registerTitles(loadShelf(), [book]);
@@ -81,6 +88,7 @@ function saveTitle(book) {
     linkToShelf()
   );
   feedback.hidden = false;
+  updateSaveButton();
   return saved || result.duplicates > 0;
 }
 
@@ -91,7 +99,7 @@ function linkToShelf() {
 }
 function renderSuggestions() {
   const container = $('#search-suggestions');
-  container.replaceChildren(el('span', 'suggestions-label', recent.length ? '최근 검색' : '이런 책은 어때요'));
+  container.replaceChildren(el('span', 'suggestions-label', recent.length ? '최근 검색' : '검색 예시'));
   const items = el('div', 'suggestion-items');
   for (const item of (recent.length ? recent.slice(0, 3) : ['불편한 편의점', '소년이 온다', '쇳돌'])) {
     const query = typeof item === 'string' ? item : item.title;
@@ -269,6 +277,11 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
   syncURL(historyMode);
   if (record) searchHistory.record(state.selection || query);
   $('#detail-title').textContent = query;
+  updateSaveButton();
+  if (historyMode === 'push' && !preserve) {
+    $('#detail-title').focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
   $('#detail-author').textContent = state.selection?.author || '';
   const holder = $('#detail-jacket');
   const coverSrc = coverURL(state.selection || query);
@@ -470,27 +483,61 @@ function renderResults() {
 function renderRecommendation(entries) {
   const container = $('#recommendation');
   const candidate = bestEntry(entries, state.query, state.selection);
+  renderLibraryOptions(entries, candidate);
   container.hidden = !candidate;
   if (!candidate) return;
   const { provider, book } = candidate;
-  const signature = `${candidate.key}:${book.decision.state}:${book.rawStatusText}:${provider.checkedAt}`;
+  const signature = `${state.requestId}:${candidate.key}:${book.decision.state}:${book.rawStatusText}:${provider.checkedAt}`;
   if (container.dataset.signature === signature) return;
   container.dataset.signature = signature;
   container.replaceChildren();
   const available = book.decision.state === 'borrow_now';
+  container.classList.toggle('is-reserve', !available);
   const mark = el('span', 'recommendation-icon');
   mark.append(svg(available ? 'check' : 'clock'));
   const copy = el('div', 'recommendation-copy');
   const name = book.localLibraryName || provider.providerName;
   copy.append(el('p', '', available ? '바로 이용 가능' : '예약 가능'));
   copy.append(el('h3', '', name));
-  copy.append(el('p', 'recommendation-author', [book.title, book.author].filter(Boolean).join(' · ')));
+  if (!state.selection || titleKey(book.title) !== titleKey(state.query)) {
+    copy.append(el('p', 'recommendation-author', [book.title, book.author].filter(Boolean).join(' · ')));
+  }
   const condition = provider.isExternalProvider ? book.subscriptionPlanLabels?.length ? `${book.subscriptionPlanLabels.join(' · ')} 구독 필요` : '서비스 구독 필요' : formatOf(candidate) === 'physical' ? '도서관 방문 · 회원 대출' : '도서관 회원 이용';
   copy.append(el('p', 'recommendation-detail', `${formatLabels[formatOf(candidate)]} · ${condition}`));
   const label = !available ? '예약하러 가기' : provider.providerId === 'millie' ? `밀리의서재에서 ${formatOf(candidate) === 'audio' ? '듣기' : '읽기'}`
-    : formatOf(candidate) === 'physical' ? '소장 위치 확인' : '읽으러 가기';
-  const action = link(label, book.detailURL || provider.searchURL, 'button button-primary', `${name}에서 ${book.title} ${available ? '이용' : '예약'}`);
+    : formatOf(candidate) === 'physical' ? '소장 위치 확인' : formatOf(candidate) === 'audio' ? '들으러 가기' : '읽으러 가기';
+  const action = link(label, book.detailURL || provider.searchURL, 'button button-primary', `${label} · ${name} ${book.title}`);
   container.append(mark, copy, action);
+}
+// A subscription may be the fastest route but isn't available to every reader.
+function renderLibraryOptions(entries, candidate) {
+  const panel = $('#library-options');
+  const library = state.selection && candidate?.provider.isExternalProvider
+    ? entries.filter(e => !e.provider.isExternalProvider && !isSam(e)) : [];
+  const options = ['ebook', 'physical'].map(format =>
+    bestEntry(library.filter(e => formatOf(e) === format), state.query, state.selection)
+  ).filter(Boolean);
+  panel.hidden = !options.length;
+  const signature = JSON.stringify([state.requestId, options.map(e => [e.key, e.book.decision.state])]);
+  if (signature === panel.dataset.signature) return;
+  panel.dataset.signature = signature;
+  const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.format : null;
+  panel.replaceChildren(el('h3', '', '도서관 회원이라면'));
+  for (const entry of options) {
+    const { book, provider } = entry;
+    const name = book.localLibraryName || provider.providerName;
+    const format = formatOf(entry);
+    const available = stateLabel(entry);
+    const description = el('span', '', formatLabels[format]);
+    const destination = link('', book.detailURL || provider.searchURL, 'library-option',
+      `${formatLabels[format]} ${name} ${available} · ${book.title}`);
+    destination.dataset.format = format;
+    const label = el('strong', '', name);
+    if (book.isLargePrint) label.append(' (큰글자책)');
+    destination.prepend(description, label, el('span', 'availability ' + book.decision.state, available));
+    panel.append(destination);
+    if (focused === format) destination.focus({ preventScroll: true });
+  }
 }
 function renderBooks(entries = entriesFrom(state.providers, state.selection)) {
   const filtered = filterEntries(entries, state.filters);
@@ -498,7 +545,7 @@ function renderBooks(entries = entriesFrom(state.providers, state.selection)) {
   const paidGroups = groupEntries(filtered.filter(isSam), state.sort, state.query, state.selection);
   const titleCount = new Set([...groups, ...paidGroups].map(group => group.key)).size;
   const activeFilter = Object.values(state.filters).some(value => value !== 'all');
-  $('#results-title').textContent = `‘${state.query}’ 검색 결과`;
+  $('#results-title').textContent = state.selection ? '전체 소장처' : `‘${state.query}’ 검색 결과`;
   $('#result-meta').textContent = `${state.selection ? `${state.selection.author} · ` : ''}${titleCount}개 제목 · ${filtered.length}개 소장·구독 정보${activeFilter ? ' · 필터 적용 중' : ''}`;
   $('#filter-result-count').textContent = `${titleCount}개 제목`;
   $('#filter-bar').hidden = !entries.length;
@@ -544,7 +591,7 @@ function renderBooks(entries = entriesFrom(state.providers, state.selection)) {
 function bookCards(container, groups, limit, paid = false) {
   const previousCards = new Map([...container.children].map(card => [card.dataset.key, card]));
   return groups.slice(0, limit).map(group => {
-    const signature = JSON.stringify(group.entries.map(e => [e.key, e.book.decision?.state, e.book.rawStatusText, e.book.availableCount, e.book.reservationCount, e.provider.checkedAt]));
+    const signature = Boolean(state.selection) + JSON.stringify(group.entries.map(e => [e.key, e.book.decision?.state, e.book.rawStatusText, e.book.availableCount, e.book.reservationCount, e.provider.checkedAt]));
     const previous = previousCards.get(group.key);
     const card = previous?.dataset.signature === signature ? previous : renderBook(group, paid);
     card.dataset.key = group.key;
@@ -609,7 +656,8 @@ function renderBook(group, paid) {
   });
   save.setAttribute('aria-label', `${group.title} 내 목록에 담기`);
   save.dataset.focusKey = `save:${key}`;
-  header.append(cover, heading, save);
+  header.append(cover, heading);
+  if (!state.selection) header.append(save);
   const rows = el('div', 'book-rows');
   const ordered = previewEntries(group.entries);
   ordered.slice(0, 3).forEach(entry => rows.append(renderEntry(entry, group.title)));
@@ -655,12 +703,13 @@ function renderEntry(entry, groupTitle) {
     location.append(plans);
   }
   const sub = [];
+  if (!book.storeName?.includes(formatLabels[formatOf(entry)])) sub.push(formatLabels[formatOf(entry)]);
   if (book.author) sub.push(`저자 ${book.author}`);
   if (formatOf(entry) === 'physical') {
     if (book.localShelfLocation) sub.push(book.localShelfLocation);
     if (book.localCallNo) sub.push(`청구기호 ${book.localCallNo}`);
   } else {
-    if (book.storeName) sub.push(book.storeName);
+    if (book.storeName && book.storeName !== name) sub.push(book.storeName);
     if (!isSam(entry)) {
       if (provider.isExternalProvider) sub.push('서비스 구독 필요');
       else if (book.decision?.reason === 'library_subscription_provider_listed' || provider.libraryModel === 'subscription') sub.push('구독형 · 도서관 회원 이용');
@@ -771,6 +820,25 @@ function renderSources() {
   if (focusedKey) [...list.querySelectorAll('[data-focus-key]')].find(node => node.dataset.focusKey === focusedKey)?.focus({ preventScroll: true });
 }
 
+// Section heights change as availability and ratings arrive.
+const detailNav = $('.detail-nav');
+const sections = [...detailNav.querySelectorAll('a:not([href="#q"])')];
+let pendingFrame;
+function trackSection() {
+  if (pendingFrame || $('#search-results').hidden) return;
+  pendingFrame = requestAnimationFrame(() => {
+    pendingFrame = null;
+    const offset = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    const current = sections.filter(a => $(a.hash).getBoundingClientRect().top <= offset + 2).at(-1) || sections[0];
+    for (const a of sections) {
+      if (a === current) a.setAttribute('aria-current', 'location');
+      else a.removeAttribute('aria-current');
+    }
+  });
+}
+window.addEventListener('scroll', trackSection, { passive: true });
+new ResizeObserver(trackSection).observe($('#search-results'));
+
 const searchHistory = mountSearchHistory({
   update(books) { recent = books; renderSuggestions(); },
   open(book) {
@@ -786,4 +854,7 @@ if (initialQuery) {
 }
 
 displayBooks($('#book-exhibit'), loadShelf());
-window.addEventListener('pageshow', () => displayBooks($('#book-exhibit'), loadShelf()));
+window.addEventListener('pageshow', () => {
+  displayBooks($('#book-exhibit'), loadShelf());
+  if (state.query) updateSaveButton();
+});

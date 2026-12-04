@@ -4,10 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="서울 전자도서관, 밀리의서재, 교보 SAM 프리미엄·무제한, YES24 크레마클럽, 은평구 실물도서를 한 번에 검색하세요." />
-    <meta name="theme-color" content="#fbfaf7" />
+    <meta name="theme-color" content="#ffffff" />
     <title>서울의 서재 — 읽고 싶은 책, 가까운 곳에서</title>
-    <link rel="icon" href="/imprint.svg" type="image/svg+xml" />
-    <link rel="preload" href="/fonts/seoje-display.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="icon" href="/imprint.svg?v=2" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/reading-desk.css" />
   </head>
@@ -17,12 +16,14 @@
     <header class="site-header">
       <div class="header-inner">
         <a class="brand" href="/" aria-label="서울의 서재 홈">
-          <img class="brand-mark" src="/imprint.svg" width="34" height="34" alt="" />
-          <strong>서울의 서재</strong>
+          <strong>서울의 <span>서재</span></strong>
         </a>
         <nav class="header-actions" aria-label="주 메뉴">
-          <a href="/" class="button button-quiet">내 책장</a>
-          <a href="/search" class="button shelf-nav" aria-current="page">책 검색</a>
+          <a href="/" class="button button-quiet"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 5h5v15H4zM9 4h5v16H9zM16 5l4 14M4 15h5"/></svg>내 책장</a>
+          <a href="/search" class="button shelf-nav" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>책 검색</a>
+          <button id="open-history" type="button" aria-haspopup="dialog" aria-label="검색 기록 · 동기화" title="검색 기록 · 동기화">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2"/></svg><span>검색 기록</span>
+          </button>
         </nav>
       </div>
     </header>
@@ -32,7 +33,7 @@
         <div class="catalog-opening"><div class="opening-copy"><div class="search-heading">
 
           <h1 id="page-title">책 검색</h1>
-          <p class="search-description">한 권을 골라 독자 평점과 지금 읽을 수 있는 곳을 확인하세요.</p>
+          <p class="search-description">대출할 수 있는 곳과 독자 평점을 찾아보세요.</p>
         </div>
         <form id="search-form" class="search-form" role="search">
           <label for="q" class="sr-only">책 제목 또는 키워드</label>
@@ -45,7 +46,7 @@
         <div id="book-picker" class="book-picker" hidden></div>
         <div class="search-recent">
           <div id="search-suggestions" class="search-suggestions" aria-label="검색어 제안"></div>
-          <button id="open-history" class="text-button" type="button" aria-haspopup="dialog">검색 기록 · 동기화</button>
+
         </div>
         </div>
         <section class="book-exhibit" id="book-exhibit" aria-label="내 책장에서 찾아보기" hidden>
@@ -72,13 +73,16 @@
       <section id="search-results" class="search-results" aria-labelledby="results-title" hidden>
         <header class="detail-summary">
           <span id="detail-jacket" hidden></span>
-          <div><h2 id="detail-title"></h2><p id="detail-author"></p></div>
-          <button id="save-search-title" class="button button-primary" type="button">읽고 싶은 책에 담기</button>
+          <div><h2 id="detail-title" tabindex="-1"></h2><p id="detail-author"></p></div>
+          <button id="save-search-title" class="button button-primary" type="button">책장에 담기</button>
         </header>
         <p id="save-search-feedback" class="save-search-feedback" role="status" hidden></p>
-        <nav class="detail-nav" aria-label="이 책의 정보"><a href="#availability-start">이용 방법</a><a href="#reader-ratings">사이트별 평점</a><a href="#results-title">전체 소장처</a></nav>
+        <nav class="detail-nav" aria-label="이 책의 정보"><a href="#availability-start">이용 방법</a><a href="#reader-ratings">사이트별 평점</a><a href="#results-title">전체 소장처</a><a href="#q" aria-label="검색창으로 이동"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20V4m-6 6 6-6 6 6"/></svg></a></nav>
         <div id="availability-start">
-        <section id="recommendation" class="recommendation" aria-label="추천 이용 경로" hidden></section>
+        <div class="route-options">
+          <section id="recommendation" class="recommendation" aria-label="추천 이용 경로" hidden></section>
+          <section id="library-options" aria-label="도서관 이용 경로" hidden></section>
+        </div>
         <div class="search-status">
           <div class="status-copy"><span id="status-dot" class="status-dot" aria-hidden="true"></span><p id="progress-label"></p><button id="cancel-search" class="text-button" type="button" hidden>검색 중지</button></div>
           <div class="search-actions"><button id="refresh-search" class="text-button" type="button">새로 확인</button><button id="coverage-status" class="text-button" data-open-sources type="button">검색처 상태 보기 <span aria-hidden="true">↗</span></button></div>
@@ -92,7 +96,7 @@
           <div class="ratings-heading"><div><h2 id="ratings-heading">사이트별 평점</h2><p id="rating-status" role="status"></p></div><button id="rating-retry" class="text-button" type="button" hidden>평점 새로 확인</button></div>
           <div class="rating-ledger"><ul id="rating-grid" class="rating-grid"></ul><button id="rating-missing" type="button" aria-controls="rating-grid" aria-expanded="false" class="text-button" hidden></button></div>
         </section>
-        <div class="results-heading"><div><h2 id="results-title" tabindex="-1">검색 결과</h2><p id="result-meta"></p></div><div class="results-actions"><a id="sam-jump" class="text-button" href="#sam-results-title" hidden>교보 SAM 보기</a><button id="share-search" class="text-button" type="button" aria-label="검색어와 필터가 담긴 링크 복사">검색 공유</button><label class="sort-label"><span class="sr-only">결과 정렬</span><select id="sort-order"><option value="relevance">관련도순</option><option value="available">이용 가능순</option></select></label></div></div>
+        <div class="results-heading"><div><h2 id="results-title" tabindex="-1">검색 결과</h2><p id="result-meta"></p></div><div class="results-actions"><a id="sam-jump" class="text-button" href="#sam-results-title" hidden>교보 SAM 보기</a><button id="share-search" class="text-button" type="button" aria-label="검색 공유 · 검색어와 필터가 담긴 링크 복사">검색 공유</button><label class="sort-label"><span class="sr-only">결과 정렬</span><select id="sort-order"><option value="relevance">관련도순</option><option value="available">이용 가능순</option></select></label></div></div>
 
         <div id="share-fallback" class="share-fallback" hidden><label for="share-url">검색 링크를 선택해 복사하세요.</label><input id="share-url" type="url" readonly /><button id="close-share" class="text-button" type="button">닫기</button></div>
         <div id="filter-bar" class="filter-bar">
@@ -124,7 +128,7 @@
     <footer class="site-footer"><span>서울의 서재</span><p>도서관 · 구독 서비스 · 독자 평점</p><button class="text-button" data-open-sources type="button">검색 범위 안내</button></footer>
 
     <dialog id="sources-dialog" class="sources-dialog" aria-labelledby="sources-title" aria-describedby="sources-description">
-      <div class="dialog-header"><div><p class="eyebrow">연결된 서재</p><h2 id="sources-title">검색처 안내</h2></div><button id="close-sources" class="icon-button" type="button" aria-label="검색처 안내 닫기" autofocus><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+      <div class="dialog-header"><div><h2 id="sources-title">검색처 안내</h2></div><button id="close-sources" class="icon-button" type="button" aria-label="검색처 안내 닫기" autofocus><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
       <p id="sources-description" class="dialog-description">각 도서관의 회원 자격 또는 서비스 구독이 필요합니다. 이용 조건은 해당 사이트에서 확인해 주세요.</p>
       <div id="sources-list" class="sources-list"><p>검색처 목록을 불러오는 중입니다.</p></div>
       <p class="dialog-footnote">‘결과 없음’은 이번 검색에서 일치하는 자료를 찾지 못했다는 뜻입니다. 연결 오류나 일부 확인 상태는 미소장을 뜻하지 않습니다.</p>

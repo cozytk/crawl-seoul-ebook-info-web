@@ -3,10 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#fbfaf7" />
+    <meta name="theme-color" content="#ffffff" />
     <title>내 책장 — 서울의 서재</title>
-    <link rel="icon" href="/imprint.svg" type="image/svg+xml" />
-    <link rel="preload" href="/fonts/seoje-display.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="icon" href="/imprint.svg?v=2" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/reading-desk.css" />
     <link rel="stylesheet" href="/shelf.css" />
@@ -16,32 +15,32 @@
     <header class="site-header">
       <div class="header-inner">
         <a class="brand" href="/" aria-label="서울의 서재 홈">
-          <img class="brand-mark" src="/imprint.svg" width="34" height="34" alt="" />
-          <strong>서울의 서재</strong>
+          <strong>서울의 <span>서재</span></strong>
         </a>
         <nav class="header-actions" aria-label="주 메뉴">
-          <a href="/" class="button shelf-nav" aria-current="page">내 책장</a>
-          <a href="/search" class="button button-quiet">책 검색</a>
+          <a href="/" class="button shelf-nav" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 5h5v15H4zM9 4h5v16H9zM16 5l4 14M4 15h5"/></svg>내 책장</a>
+          <a href="/search" class="button button-quiet"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>책 검색</a>
         </nav>
       </div>
     </header>
-    <main class="main-shell shelf-shell">
+    <main class="main-shell shelf-shell" id="shelf-top">
       <div class="catalog-opening"><div class="opening-copy"><div class="shelf-intro">
-        <h1>읽고 싶은 책</h1>
-        <p>제목을 입력하고 표지와 저자를 골라 책장에 담으세요.</p>
+        <h1>책장에 담기</h1>
+        <p>읽고 싶은 책을 담아 두면 대출 가능한 곳을 찾아드려요.</p>
       </div>
       <section class="shelf-entry" aria-label="책 등록">
         <form id="shelf-add">
           <label class="sr-only" for="shelf-title">읽고 싶은 책 제목</label>
           <div class="shelf-input-row">
             <span class="field-lens" aria-hidden="true"></span>
-            <input id="shelf-title" required maxlength="80" placeholder="책장에 담을 제목" autocomplete="off" enterkeyhint="done" />
+            <input id="shelf-title" type="search" required maxlength="80" placeholder="읽고 싶은 책 제목" autocomplete="off" enterkeyhint="search" />
             <button type="submit" class="button button-primary">책 찾기</button>
           </div>
         </form>
         <div id="book-picker" class="book-picker" hidden></div>
+        <button type="button" id="recent-toggle" aria-expanded="false" aria-controls="book-exhibit">최근 담은 책</button>
         <details id="shelf-bulk">
-          <summary>여러 권 한 번에 담기</summary>
+          <summary>여러 권 담기</summary>
           <form id="shelf-bulk-form">
             <label for="shelf-titles">한 줄에 한 권씩 제목을 붙여넣으세요.</label>
             <textarea id="shelf-titles" rows="5" maxlength="8000" required placeholder="첫 번째 책 제목&#10;두 번째 책 제목"></textarea>
@@ -50,7 +49,6 @@
         </details>
         <div class="shelf-feedback">
           <p id="shelf-feedback" role="status"></p>
-          <button type="button" class="text-button" id="shelf-undo" hidden>삭제 취소</button>
         </div>
       </section></div>
         <section class="book-exhibit" id="book-exhibit" aria-label="최근 담은 책" hidden>
@@ -60,12 +58,23 @@
       </div>
       <section class="catalog-list" aria-labelledby="shelf-results">
         <div class="shelf-results-heading">
-          <div><h2 id="shelf-results">내 책장 <span id="shelf-count"></span></h2></div>
-          <button id="shelf-refresh" class="button shelf-refresh" type="button" disabled>전체 새로 확인</button>
+          <div><h2 id="shelf-results"><a href="#shelf-top" title="책장 맨 위로">내 책장 <span id="shelf-count"></span></a></h2></div>
+          <button id="reading-trigger" type="button" aria-haspopup="dialog" aria-controls="reading-dialog">읽을 예정</button>
+          <button aria-label="전체 새로 확인" id="shelf-refresh" class="button shelf-refresh" type="button" disabled><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg><span>전체 새로 확인</span></button>
+          <div id="shelf-change" hidden>
+            <p role="status"></p>
+            <button type="button" class="text-button" id="shelf-undo" hidden>삭제 취소</button>
+            <button type="button" class="text-button" id="view-changed" hidden>보기</button>
+            <button type="button" class="icon-button" id="dismiss-change" aria-label="변경 안내 닫기">×</button>
+          </div>
         </div>
         <div class="shelf-layout"><aside class="shelf-index">
         <fieldset id="reading-filter" class="shelf-reading-filter">
           <legend>독서 상태</legend>
+          <div class="reading-presets">
+            <button type="button" id="select-all">모두 선택</button>
+            <button type="button" id="select-planned">읽을 예정만</button>
+          </div>
           <div class="reading-options">
             <label><input type="checkbox" value="planned" autocomplete="off" checked />읽을 예정</label>
             <label><input type="checkbox" value="reserved" autocomplete="off" />예약 중</label>
@@ -78,7 +87,7 @@
         <h3>이용 상태</h3>
         <nav class="shelf-filters" aria-label="책장 이용 상태 필터">
           <button type="button" data-view="all" aria-pressed="true">전체<span class="filter-count" aria-hidden="true"></span></button>
-          <button type="button" data-view="available" aria-pressed="false">대출·상호대차<span class="filter-count" aria-hidden="true"></span></button>
+          <button type="button" data-view="available" aria-pressed="false">이용 가능<span class="filter-count" aria-hidden="true"></span></button>
           <button type="button" data-view="waiting" aria-pressed="false">기다리는 책<span class="filter-count" aria-hidden="true"></span></button>
           <button type="button" data-view="sam" aria-pressed="false">SAM 유료<span class="filter-count" aria-hidden="true"></span></button>
         </nav>
@@ -127,6 +136,10 @@
       </section>
       <noscript><p class="search-warning">내 목록을 사용하려면 자바스크립트를 켜 주세요.</p></noscript>
     </main>
+    <dialog id="reading-dialog" aria-labelledby="reading-heading">
+      <h2 id="reading-heading">독서 상태</h2>
+      <form method="dialog"><button class="button button-primary">책장 보기</button></form>
+    </dialog>
     <script type="module" src="/shelf.js"></script>
   </body>
 </html>

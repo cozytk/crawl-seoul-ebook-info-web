@@ -137,7 +137,7 @@ export function stateLabel(entry) {
   if (state === 'borrow_now') {
     if (isSam(entry)) return '유료 이용권 필요';
     return entry.provider.isExternalProvider || entry.book.decision?.reason === 'library_subscription_provider_listed'
-      ? '바로 읽기 가능' : '대출 가능';
+      ? (formatOf(entry) === 'audio' ? '바로 듣기 가능' : '바로 읽기 가능') : '대출 가능';
   }
   if (state === 'reserve') return '예약 가능';
   if (state === 'unavailable') return '현재 이용 불가';
