@@ -5,6 +5,7 @@ export const SHELF_KEY = 'seoul-library:shelf';
 export const READING_STATES = Object.freeze({
   planned: '읽을 예정',
   reserved: '예약 중',
+  borrowed: '대출 중',
   reading: '읽는 중',
   read: '읽음',
   stopped: '중단'
@@ -28,7 +29,7 @@ export function updateReadingStatus(book, status) {
 }
 
 export function isReadingActive(book) {
-  return !['read', 'stopped'].includes(readingStatus(book));
+  return !['borrowed', 'read', 'stopped'].includes(readingStatus(book));
 }
 
 export function needsDailyCheck(result) {

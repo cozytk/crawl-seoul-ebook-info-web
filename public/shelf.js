@@ -11,6 +11,8 @@ const input = $('#shelf-title');
 const bulk = $('#shelf-titles');
 const refresh = $('#shelf-refresh');
 const readingFilter = $('#reading-filter');
+const readingOptions = [...readingFilter.querySelectorAll('input[type="checkbox"]')];
+for (const option of readingOptions) option.checked = option.defaultChecked;
 const undo = $('#shelf-undo');
 const results = new Map();
 const queue = new Map();
@@ -19,7 +21,7 @@ let titles = loadShelf();
 let removed;
 let pauseUntil = 0;
 let view = 'all';
-const filters = { all: null, available: ['now', 'mutual'], waiting: ['reserve', 'unavailable', 'check', 'sam'], sam: ['sam'] };
+const filters = { all: null, available: ['borrowed', 'now', 'mutual'], waiting: ['reserve', 'unavailable', 'check', 'sam'], sam: ['sam'] };
 
 function updateWatch(book) {
   const key = shelfBookKey(book);
@@ -33,10 +35,7 @@ function updateWatch(book) {
   });
 }
 
-readingFilter.addEventListener('change', () => {
-  if (['read', 'stopped'].includes(readingFilter.value)) document.querySelector('[data-view="all"]').click();
-  else render();
-});
+readingFilter.addEventListener('change', render);
 document.querySelector('.shelf-filters').addEventListener('click', event => {
   const button = event.target.closest('[data-view]');
   if (!button) return;
@@ -259,6 +258,59 @@ function textLink(label, href, action) {
   return link;
 }
 
+function bookManagement(book, name) {
+  const menu = element('details', 'shelf-book-management');
+  const current = readingStatus(book);
+  const summary = element('summary', 'shelf-status-trigger', READING_STATES[current]);
+  summary.dataset.action = 'reading-status';
+  summary.setAttribute('aria-label', `${name} 독서 상태, ${READING_STATES[current]}`);
+  const panel = element('div', 'shelf-book-menu');
+  panel.setAttribute('role', 'group');
+  panel.setAttribute('aria-label', '독서 상태 변경');
+  for (const [value, label] of Object.entries(READING_STATES)) {
+    const choice = element('button', 'shelf-status-choice', label);
+    choice.type = 'button';
+    choice.dataset.action = `status-${value}`;
+    choice.setAttribute('aria-pressed', String(value === current));
+    choice.addEventListener('click', () => {
+      menu.open = false;
+      summary.focus();
+      markReadingStatus(book, value);
+    });
+    panel.append(choice);
+  }
+  const removeButton = element('button', 'shelf-menu-remove', '책장에서 삭제');
+  removeButton.type = 'button';
+  removeButton.dataset.action = 'remove';
+  removeButton.setAttribute('aria-label', `${name} 목록에서 삭제`);
+  removeButton.addEventListener('click', () => remove(book));
+  panel.append(removeButton);
+  menu.append(summary, panel);
+  summary.addEventListener('click', () => {
+    const other = document.querySelector('.shelf-book-management[open]');
+    if (other && other !== menu) other.open = false;
+  });
+  menu.addEventListener('toggle', () => {
+    if (!menu.open) return;
+    const bounds = summary.getBoundingClientRect();
+    const below = window.innerHeight - bounds.bottom;
+    const opensUp = below < panel.scrollHeight && bounds.top > below;
+    menu.classList.toggle('opens-up', opensUp);
+    panel.style.maxHeight = `${Math.max(90, Math.floor((opensUp ? bounds.top : below) - 8))}px`;
+  });
+  menu.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !menu.open) return;
+    menu.open = false;
+    summary.focus();
+  });
+  return menu;
+}
+
+document.addEventListener('click', event => {
+  const openMenu = document.querySelector('.shelf-book-management[open]');
+  if (openMenu && !openMenu.contains(event.target)) openMenu.open = false;
+});
+
 function renderBook(book, showPaid) {
   const { title, author } = shelfBook(book);
   const key = shelfBookKey(book);
@@ -268,7 +320,7 @@ function renderBook(book, showPaid) {
   const saved = results.get(key);
   const result = showPaid ? { ...saved, entry: saved.paid } : saved;
   const canManage = !showPaid || saved.category === 'sam';
-  const archived = !isReadingActive(book);
+  const checksAvailability = isReadingActive(book);
   const waiting = queue.has(key) || running.has(key);
   const sourceBook = result?.entry?.book || saved?.paid?.book;
   const heading = element('h4');
@@ -283,81 +335,68 @@ function renderBook(book, showPaid) {
   row.append(jacket(title, coverURL(book, sourceBook), 'shelf-cover'), info);
   const pending = pauseUntil > Date.now() ? '잠시 후 다시 확인해요.' : '이용 상태 확인 중…';
   const description = result ? describe(result) : pending;
-  if (!archived) info.append(element('p', 'book-access', waiting && result ? `${description} · 다시 확인 중` : description));
-  if (!archived && result?.searchedAt) {
+  if (checksAvailability) info.append(element('p', 'book-access', waiting && result ? `${description} · 다시 확인 중` : description));
+  if (checksAvailability && result?.searchedAt) {
     const time = element('time', '', `${formatCheckedAt(result.searchedAt)} ${result.background ? '자동 확인' : '확인'}`);
     time.dateTime = result.searchedAt;
     const stamp = element('p', 'book-stamp');
     stamp.append(time);
     info.append(stamp);
   }
-  if (!archived && canManage && !waiting) {
+  if (checksAvailability && canManage && !waiting) {
     if (result?.refreshFailed) info.append(element('p', 'book-stamp', '새로 확인하지 못해 이전 결과를 표시해요.'));
     else if (result?.incomplete && result.entry) info.append(element('p', 'book-stamp', '일부 검색처는 확인하지 못했어요.'));
   }
   const actions = element('div', 'shelf-book-actions');
-  if (!archived && result?.entry) {
+  const links = element('div', 'shelf-book-links');
+  if (checksAvailability && result?.entry) {
     const { book, provider, route } = result.entry;
     try {
       const url = new URL(book.detailURL || provider.searchURL);
       if (['http:', 'https:'].includes(url.protocol)) {
-        const label = provider.providerId === 'millie' ? '밀리의서재에서 읽기' : routeActions[route];
+        const label = provider.providerId === 'millie' ? '밀리에서 읽기' : routeActions[route];
         const link = textLink(label, url.href, route);
+        if (provider.providerId === 'millie') link.setAttribute('aria-label', '밀리의서재에서 읽기');
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        actions.append(link);
+        links.append(link);
       }
     } catch { /* Full search is still available below. */ }
   }
   const search = textLink('평점·이용 방법', bookURL(book, sourceBook));
   const name = author ? `${title} · ${author}` : title;
   search.setAttribute('aria-label', `${name} 검색 결과`);
-  actions.append(search);
-  if (!archived && canManage && (result?.incomplete || result?.refreshFailed) && !waiting) {
+  links.append(search);
+  if (checksAvailability && canManage && (result?.incomplete || result?.refreshFailed) && !waiting) {
     const retry = element('button', 'text-button', '다시 확인');
     retry.type = 'button';
     retry.dataset.action = 'retry';
     retry.addEventListener('click', () => enqueue([book], true));
-    actions.append(retry);
+    links.append(retry);
   }
-  if (canManage) {
-    const status = element('select', 'book-reading-status');
-    status.dataset.action = 'reading-status';
-    status.setAttribute('aria-label', `${name} 독서 상태`);
-    for (const [value, label] of Object.entries(READING_STATES)) {
-      const option = element('option', '', label);
-      option.value = value;
-      status.append(option);
-    }
-    status.value = readingStatus(book);
-    status.addEventListener('change', () => markReadingStatus(book, status.value));
-    actions.prepend(status);
-    const removeButton = element('button', 'text-button shelf-remove', '삭제');
-    removeButton.type = 'button';
-    removeButton.dataset.action = 'remove';
-    removeButton.setAttribute('aria-label', `${name} 목록에서 삭제`);
-    removeButton.addEventListener('click', () => remove(book));
-    actions.append(removeButton);
-  }
+  actions.append(links);
+  if (canManage) actions.append(bookManagement(book, name));
   row.append(actions);
   return row;
 }
 
 function render() {
-  $('#shelf-count').textContent = `${titles.length}권`;
   $('#shelf-empty').hidden = titles.length > 0;
   const paused = pauseUntil > Date.now();
   const activeTitles = titles.filter(isReadingActive);
   refresh.disabled = !activeTitles.length || running.size > 0 || queue.size > 0 || paused;
-  const keys = activeTitles.map(shelfBookKey);
-  const filtered = readingFilter.value ? titles.filter(book => readingStatus(book) === readingFilter.value) : titles;
+  const selectedStates = new Set(readingOptions.filter(option => option.checked).map(option => option.value));
+  const filtered = titles.filter(book => selectedStates.has(readingStatus(book)));
+  const activeSelection = filtered.filter(isReadingActive);
+  const keys = activeSelection.map(shelfBookKey);
+  const checking = keys.some(key => queue.has(key) || running.has(key));
   const finished = keys.filter(key => results.has(key) && !queue.has(key) && !running.has(key)).length;
-  displayBooks($('#book-exhibit'), titles, item => {
+  displayBooks($('#book-exhibit'), filtered, item => {
     const result = results.get(shelfBookKey(item));
     return result?.entry?.book || result?.paid?.book;
   });
-  const counts = { all: filtered.length, available: 0, waiting: 0, sam: 0 };
-  for (const book of filtered.filter(isReadingActive)) {
+  const counts = { all: filtered.length, available: filtered.filter(book => readingStatus(book) === 'borrowed').length, waiting: 0, sam: 0 };
+  for (const book of activeSelection) {
     const result = results.get(shelfBookKey(book));
     if (filters.available.includes(result?.category)) counts.available++;
     else if (result) counts.waiting++;
@@ -368,12 +407,13 @@ function render() {
     option.querySelector('.filter-count').textContent = total;
     option.setAttribute('aria-label', `${option.firstChild.textContent.trim()} ${total}권`);
   }
+  $('#shelf-count').textContent = `${counts[view]}권`;
   $('#filter-empty').hidden = !titles.length || counts[view] > 0;
-  $('#filter-empty-message').textContent = running.size || queue.size
-    ? '책을 확인하고 있어요. 결과가 도착하면 여기에 표시합니다.' : '이 상태에 해당하는 책이 없습니다.';
+  $('#filter-empty-message').textContent = !selectedStates.size ? '독서 상태를 하나 이상 선택해 주세요.'
+    : checking ? '책을 확인하고 있어요. 결과가 도착하면 여기에 표시합니다.' : '선택한 조건에 해당하는 책이 없어요.';
   const count = keys.filter(key => results.get(key)?.category === 'check').length;
-  const message = paused ? '검색 요청이 많아 잠시 멈췄어요. 잠시 후 자동으로 이어집니다.'
-    : running.size || queue.size ? `${finished}/${keys.length}권 조회 완료`
+  const message = checking && paused ? '검색 요청이 많아 잠시 멈췄어요. 잠시 후 자동으로 이어집니다.'
+    : checking ? `${finished}/${keys.length}권 조회 완료`
       : count ? `${finished}권 조회 완료 · ${count}권 확인 필요` : keys.length ? `${finished}권 조회 완료` : '';
   const progress = $('#shelf-progress');
   if (progress.textContent !== message) progress.textContent = message;
@@ -381,13 +421,15 @@ function render() {
   const focusedBook = active?.closest('.shelf-book')?.dataset.bookKey;
   const focusedCategory = active?.closest('[data-category]')?.dataset.category;
   const focusedAction = active?.dataset.action;
+  const openMenu = document.querySelector('.shelf-book-management[open]');
+  const openBook = openMenu?.closest('.shelf-book')?.dataset.bookKey;
   let replacement;
   for (const lane of lanes) {
     const category = lane.dataset.category;
     const showPaid = category === 'sam';
     const items = filtered.filter(book => {
-      if (!isReadingActive(book)) return category === 'archived';
-      if (category === 'archived') return false;
+      if (!isReadingActive(book)) return category === (readingStatus(book) === 'borrowed' ? 'borrowed' : 'archived');
+      if (category === 'archived' || category === 'borrowed') return false;
       const result = results.get(shelfBookKey(book));
       if (view === 'waiting' && !result) return false;
       return showPaid ? result?.paid && (view !== 'waiting' || result.category === 'sam') : (result?.category || 'check') === category;
@@ -398,6 +440,10 @@ function render() {
     if (items.length) {
       const rows = items.map(book => renderBook(book, showPaid));
       list.replaceChildren(...rows);
+      if (!lane.hidden && openBook) {
+        const replacementMenu = rows.find(row => row.dataset.bookKey === openBook)?.querySelector('.shelf-book-management');
+        if (replacementMenu) replacementMenu.open = true;
+      }
       const focusedRow = rows.find(row => row.dataset.bookKey === focusedBook);
       if (!lane.hidden && focusedRow && (!replacement || focusedCategory === category)) replacement = (
         [...focusedRow.querySelectorAll('[data-action]')].find((action) => action.dataset.action === focusedAction) ||
@@ -407,18 +453,18 @@ function render() {
       list.replaceChildren();
     }
   }
-  const watches = activeTitles.map(watchState);
+  const watches = activeSelection.map(watchState);
   const watched = watches.filter(state => state.id && !state.error).length;
   const failures = watches.filter(state => state.error).length;
   $('#watch-status').textContent = [watched ? `하루 한 번 자동 확인 · ${watched}권` : '',
     failures ? `자동 확인 연결 대기 · ${failures}권` : ''
   ].filter(Boolean).join(' ／ ');
   if (replacement) replacement.focus({ preventScroll: true });
-  else if (focusedAction === 'reading-status') readingFilter.focus({ preventScroll: true });
+  else if (focusedAction === 'reading-status') (readingOptions.find(option => option.checked) || readingOptions[0]).focus({ preventScroll: true });
 }
 
 $('#show-all-books').addEventListener('click', () => {
-  readingFilter.value = '';
+  for (const option of readingOptions) option.checked = true;
   const all = document.querySelector('[data-view="all"]');
   all.click();
   all.focus();

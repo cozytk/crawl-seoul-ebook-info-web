@@ -63,29 +63,35 @@
           <div><h2 id="shelf-results">내 책장 <span id="shelf-count"></span></h2></div>
           <button id="shelf-refresh" class="button shelf-refresh" type="button" disabled>전체 새로 확인</button>
         </div>
-        <div class="shelf-layout"><aside class="shelf-index"><h3>이용 상태</h3>
+        <div class="shelf-layout"><aside class="shelf-index">
+        <fieldset id="reading-filter" class="shelf-reading-filter">
+          <legend>독서 상태</legend>
+          <div class="reading-options">
+            <label><input type="checkbox" value="planned" autocomplete="off" checked />읽을 예정</label>
+            <label><input type="checkbox" value="reserved" autocomplete="off" />예약 중</label>
+            <label><input type="checkbox" value="borrowed" autocomplete="off" />대출 중</label>
+            <label><input type="checkbox" value="reading" autocomplete="off" />읽는 중</label>
+            <label><input type="checkbox" value="read" autocomplete="off" />읽음</label>
+            <label><input type="checkbox" value="stopped" autocomplete="off" />중단</label>
+          </div>
+        </fieldset>
+        <h3>이용 상태</h3>
         <nav class="shelf-filters" aria-label="책장 이용 상태 필터">
           <button type="button" data-view="all" aria-pressed="true">전체<span class="filter-count" aria-hidden="true"></span></button>
           <button type="button" data-view="available" aria-pressed="false">대출·상호대차<span class="filter-count" aria-hidden="true"></span></button>
           <button type="button" data-view="waiting" aria-pressed="false">기다리는 책<span class="filter-count" aria-hidden="true"></span></button>
           <button type="button" data-view="sam" aria-pressed="false">SAM 유료<span class="filter-count" aria-hidden="true"></span></button>
         </nav>
-        <label class="shelf-reading-filter" for="reading-filter">독서 상태
-          <select id="reading-filter">
-            <option value="">모든 독서 상태</option>
-            <option value="planned">읽을 예정</option>
-            <option value="reserved">예약 중</option>
-            <option value="reading">읽는 중</option>
-            <option value="read">읽음</option>
-            <option value="stopped">중단</option>
-          </select>
-        </label>
         <p id="shelf-progress" role="status"></p>
         <p id="watch-status" class="watch-status" role="status"></p>
         </aside><div class="shelf-sections">
         <p id="filter-empty" class="shelf-empty" hidden><span id="filter-empty-message">이 상태에 해당하는 책이 없습니다.</span> <button type="button" class="text-button" id="show-all-books">전체 보기</button></p>
         <p id="shelf-empty" class="shelf-empty" hidden>아직 등록한 책이 없어요. 위에서 읽고 싶은 책을 추가해 보세요.</p>
         <div class="shelf-grid">
+          <section class="shelf-lane shelf-borrowed" data-category="borrowed" aria-labelledby="shelf-borrowed" hidden>
+            <div class="shelf-lane-heading"><h3 id="shelf-borrowed">대출 중</h3><span class="shelf-lane-count"></span></div>
+            <ul class="shelf-books"></ul>
+          </section>
           <section class="shelf-lane shelf-now" data-category="now" aria-labelledby="shelf-now">
             <div class="shelf-lane-heading"><h3 id="shelf-now">바로 읽기</h3><span class="shelf-lane-count"></span></div>
             <ul class="shelf-books"></ul>
