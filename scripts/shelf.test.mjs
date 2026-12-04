@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { classifyTitle, initialTitles, registerTitles } from '../public/shelf-model.js';
+import { classifyTitle, initialTitles, isReadingActive, needsDailyCheck, readingStatus, registerTitles, shelfBookKey, updateReadingStatus } from '../public/shelf-model.js';
 
 const provider = (books = [], options = {}) => ({
   providerId: 'source', providerName: '도서관', ok: true, searchable: true, books, ...options
@@ -61,4 +61,28 @@ test('unknown state, partial search, or an inferred reservation queue cannot imp
   assert.equal(classifyTitle('테오', [provider([book('unknown')])]).category, 'check');
   assert.equal(classifyTitle('테오', [provider([book('reserve', { rawStatusText: '예약중 / 무인예약 가능' })])]).category, 'check');
   assert.equal(classifyTitle('테오', [provider([book('borrow_now')]), provider([], { ok: false })]).incomplete, true);
+});
+
+
+test('reading and reservation states survive loading and selecting an edition for an existing title', () => {
+  const title = '테오';
+  const reserved = updateReadingStatus(title, 'reserved');
+  assert.equal(readingStatus(reserved), 'reserved');
+  assert.equal(shelfBookKey(reserved), shelfBookKey(title));
+  assert.deepEqual(registerTitles([], [reserved]).titles, [reserved]);
+  assert.equal(registerTitles([reserved], [title]).duplicates, 1);
+  const edition = { title, author: '앨런 레비', isbn: '9791175772892' };
+  const { titles, updated } = registerTitles([reserved], [edition]);
+  assert.equal(updated, 1);
+  assert.deepEqual(titles, [{ ...edition, readingStatus: 'reserved' }]);
+  assert.deepEqual(updateReadingStatus(titles[0], 'planned'), edition);
+});
+
+test('completed books can be archived while previously unavailable books remain eligible for daily checks', () => {
+  assert.equal(isReadingActive(updateReadingStatus('테오', 'read')), false);
+  assert.equal(isReadingActive(updateReadingStatus('테오', 'stopped')), false);
+  assert.equal(isReadingActive(updateReadingStatus('테오', 'reserved')), true);
+  assert.equal(isReadingActive(updateReadingStatus('테오', 'reading')), true);
+  for (const category of ['reserve', 'check', 'sam', 'unavailable']) assert.equal(needsDailyCheck({ category }), true);
+  for (const category of ['now', 'mutual']) assert.equal(needsDailyCheck({ category }), false);
 });

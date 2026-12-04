@@ -70,6 +70,16 @@
           <button type="button" data-view="waiting" aria-pressed="false">기다리는 책<span class="filter-count" aria-hidden="true"></span></button>
           <button type="button" data-view="sam" aria-pressed="false">SAM 유료<span class="filter-count" aria-hidden="true"></span></button>
         </nav>
+        <label class="shelf-reading-filter" for="reading-filter">독서 상태
+          <select id="reading-filter">
+            <option value="">모든 독서 상태</option>
+            <option value="planned">읽을 예정</option>
+            <option value="reserved">예약 중</option>
+            <option value="reading">읽는 중</option>
+            <option value="read">읽음</option>
+            <option value="stopped">중단</option>
+          </select>
+        </label>
         <p id="shelf-progress" role="status"></p>
         <p id="watch-status" class="watch-status" role="status"></p>
         </aside><div class="shelf-sections">
@@ -102,8 +112,12 @@
           <p class="shelf-sam-note">도서별 이용권과 가격은 교보문고에서 확인할 수 있어요.</p>
           <ul class="shelf-books"></ul>
         </section>
+        <section class="shelf-lane" data-category="archived" aria-labelledby="shelf-archived" hidden>
+          <div class="shelf-lane-heading"><h3 id="shelf-archived">읽음 · 중단</h3><span class="shelf-lane-count"></span></div>
+          <ul class="shelf-books"></ul>
+        </section>
         </div></div>
-        <p class="shelf-note">이 기기의 브라우저에 책장이 저장됩니다. 대출이나 상호대차가 가능해지면 해당 책의 자동 확인을 마칩니다.</p>
+        <p class="shelf-note">책장과 독서 상태는 이 브라우저에 저장됩니다. 이용 경로를 기다리는 책은 사이트를 닫아도 하루에 한 번 확인합니다.</p>
       </section>
       <noscript><p class="search-warning">내 목록을 사용하려면 자바스크립트를 켜 주세요.</p></noscript>
     </main>

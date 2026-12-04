@@ -24,7 +24,8 @@ async function checkBook(book) {
 
 export async function trackBook(book, alreadyChecked) {
   'use workflow';
-  if (alreadyChecked) await sleep('24h');
+  if (alreadyChecked === true) await sleep('24h');
+  else if (typeof alreadyChecked === 'number') await sleep(new Date(alreadyChecked));
   while (true) {
     const snapshot = await checkBook(book);
     if (snapshot.category === 'now' || snapshot.category === 'mutual') return snapshot;

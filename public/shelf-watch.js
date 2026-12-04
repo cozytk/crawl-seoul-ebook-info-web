@@ -1,7 +1,7 @@
-import { loadShelf, shelfBookKey } from './shelf-model.js';
+import { isReadingActive, loadShelf, needsDailyCheck, shelfBook, shelfBookKey, SHELF_CHECK_INTERVAL } from './shelf-model.js';
 
 const prefix = 'seoul-library:watch:';
-const due = result => !result || !['now', 'mutual'].includes(result.category);
+export const WATCH_POLL_MS = 120_000;
 const nameOf = book => prefix + shelfBookKey(book);
 function read(name) {
   try { return JSON.parse(localStorage.getItem(name)) || {}; } catch { return {}; }
@@ -27,31 +27,51 @@ export async function syncWatch(book, local) {
   const name = nameOf(book);
   try {
     return await locked(name, async () => {
-      if (!loadShelf().some(item => shelfBookKey(item) === shelfBookKey(book))) return;
-      let state = read(name);
-      if (!state.key) state.key = crypto.randomUUID();
+      const current = loadShelf().find(item => shelfBookKey(item) === shelfBookKey(book));
+      if (!current) return;
+      const state = read(name);
       const write = () => localStorage.setItem(name, JSON.stringify(state));
-      write();
-      if (state.id && (!state.polled || Date.now() - state.polled > 300000)) {
+      const release = () => {
+        delete state.id;
+        delete state.nextCheckAt;
+        delete state.polled;
+        delete state.key;
+        write();
+      };
+      if (!isReadingActive(current)) {
+        if (state.id) await request('DELETE', state.id);
+        if (state.id || state.error) {
+          delete state.error;
+          release();
+        }
+        return state;
+      }
+      if (state.id && (!state.polled || Date.now() - state.polled >= WATCH_POLL_MS ||
+        (state.polled < Date.parse(state.nextCheckAt) && Date.now() >= Date.parse(state.nextCheckAt)))) {
         const remote = await request('GET', state.id);
         state.latest = newerSnapshot(state.latest, remote.snapshot);
-        if (!['pending', 'running'].includes(remote.status)) {
-          delete state.id;
-          state.key = crypto.randomUUID();
+        if (!['pending', 'running'].includes(remote.status)) release();
+        else {
+          if (remote.snapshot?.searchedAt) {
+            state.nextCheckAt = new Date(Date.parse(remote.snapshot.searchedAt) + SHELF_CHECK_INTERVAL).toISOString();
+          }
+          state.polled = Date.now();
         }
-        state.polled = Date.now();
       }
       const result = newerSnapshot(local, state.latest);
-      if (!due(result) && state.id) {
+      if (!needsDailyCheck(result) && state.id) {
         await request('DELETE', state.id);
-        delete state.id;
-        state.key = crypto.randomUUID();
-      } else if (due(result) && !state.id) {
+        release();
+      } else if (needsDailyCheck(result) && !state.id) {
+        state.key ||= crypto.randomUUID();
         write();
-        const alreadyChecked = Boolean(result?.searchedAt && Date.now() - Date.parse(result.searchedAt) < 86400000);
-        const { id } = await request('POST', null, { book, key: state.key, alreadyChecked });
+        // Status changes are local to the bookshelf and don't change book identity.
+        const { title, author, isbn } = shelfBook(current);
+        const selection = author ? { title, author, isbn } : title;
+        const { id, nextCheckAt } = await request('POST', null, { book: selection, key: state.key, lastCheckedAt: result?.searchedAt });
         if (!id) throw Error('watch');
         state.id = id;
+        state.nextCheckAt = nextCheckAt;
         state.polled = Date.now();
       }
       delete state.error;
