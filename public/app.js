@@ -3,7 +3,7 @@ import { showRatings } from './ratings.js';
 import { syncWatch, pruneWatches, watchState } from './shelf-watch.js';
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, isSam, previewEntries, sourceIssues, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
 import { classifyTitle, loadShelf, registerTitles, saveShelf } from './shelf-model.js';
-import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, writeSearchCache } from './search-cache.js';
+import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, recoverEunpyeongSearch, writeSearchCache } from './search-cache.js';
 import { authorKey, bookIdentity, normalizeBookSelection, titleKey } from './book-identity.js';
 import { mountBookPicker } from './book-picker.js';
 
@@ -382,6 +382,15 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       if (done) break;
     }
     if (!receivedDone) throw new Error('검색 연결이 중간에 끊겼습니다.');
+    const recovered = await recoverEunpyeongSearch(query, { libraryResults: state.providers, searchedAt: state.searchedAt }, {
+      signal: controller.signal, providers,
+      onRetry(ids, data) {
+        Object.assign(state, { providers: data.libraryResults, complete: false, retrying: new Set(ids), retryTotal: ids.length });
+        render();
+      }
+    });
+    if (requestId !== state.requestId) return;
+    Object.assign(state, { providers: recovered.libraryResults, searchedAt: recovered.searchedAt, complete: true });
     if ((preserve || recoveringStored) && !hasSearchResults(state.providers) && hasSearchResults(previous.providers)) {
       throw new Error('새로 확인하지 못해 이전 결과를 표시해요.');
     }
@@ -752,12 +761,14 @@ function renderSources() {
       const issue = result && sourceIssues([result]).length;
       const status = state.loading && state.retrying.has(config.id) ? '다시 확인 중' : !state.query ? (config.libraryModel === 'mixed' ? '대출형·구독형' : config.libraryModel === 'subscription' ? '구독형' : config.physicalProvider ? '실물 대출' : '대출형')
         : !result ? state.loading ? '확인 중' : '확인하지 못함'
-          : !result.ok || !result.searchable ? '연결 오류'
+          : result.lastKnown ? '현재 확인 불가' : !result.ok || !result.searchable ? '연결 오류'
             : result.partialResults ? '일부 확인'
               : result.books?.length ? `${result.books.length}개 이용 정보` : '결과 없음';
       row.append(el('span', `source-state${issue ? ' is-warning' : result?.books?.length ? ' is-ok' : ''}`, status));
       if (config.subscriptionDescription) row.append(el('p', 'source-description', config.subscriptionDescription));
-      if (issue) row.append(el('p', 'source-warning', result.partialResults
+      if (result?.refreshFailed) row.append(el('p', 'source-description', '도서관이 응답하지 않아 최근 확인한 결과를 표시합니다.'));
+      if (result?.lastKnown) row.append(el('p', 'source-warning', `마지막 정상 조회는 ${formatCheckedAt(result.lastKnown.checkedAt)}이며 검색 결과는 ${result.lastKnown.count}건이었습니다. 현재 소장·대출 상태는 확인되지 않았습니다.`));
+      else if (issue) row.append(el('p', 'source-warning', result.partialResults
         ? `${result.totalResults ?? '?'}개 중 ${result.checkedResults ?? result.books?.length ?? 0}개 확인. ${result.warning || '전체 결과를 확인하지 못했습니다.'}`
         : '연결되지 않아 소장 여부를 확인할 수 없습니다. 도서관에서 직접 검색해 주세요.'));
       if (state.query && !state.loading && (!result || issue)) {
@@ -767,7 +778,7 @@ function renderSources() {
         row.append(retry);
       }
       if (result?.checkedAt) {
-        const checked = el('time', 'source-checked', `${new Date(result.checkedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 확인${result.cacheHit ? ' · 최근 결과' : ''}`);
+        const checked = el('time', 'source-checked', `${formatCheckedAt(result.checkedAt)} ${result.ok ? '확인' : '조회 시도'}${result.cacheHit ? ' · 최근 결과' : ''}`);
         checked.dateTime = result.checkedAt;
         row.append(checked);
       }

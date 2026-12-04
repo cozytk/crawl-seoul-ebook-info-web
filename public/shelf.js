@@ -1,7 +1,7 @@
 import { bookURL, coverURL, displayAuthor, displayBooks, jacket } from './book-display.js';
 import { syncWatch, pruneWatches, newerSnapshot, watchState } from './shelf-watch.js';
 import { classifyTitle, loadShelf, registerTitles, saveShelf, shelfBook, shelfBookKey, SHELF_KEY } from './shelf-model.js';
-import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, writeSearchCache } from './search-cache.js';
+import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, recoverEunpyeongSearch, writeSearchCache } from './search-cache.js';
 import { mountBookPicker } from './book-picker.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -181,11 +181,18 @@ async function lookup(book, fresh) {
       return;
     }
     if (!response.ok) throw new Error('조회 실패');
-    const data = await response.json();
+    let data = await response.json();
     if (cached) {
       const refreshed = new Map(data.libraryResults.map(provider => [provider.providerId, provider]));
       data.libraryResults = cached.libraryResults.map(provider => refreshed.get(provider.providerId) || provider);
     }
+    data = await recoverEunpyeongSearch(title, data, {
+      providers: params.get('providers')?.split(','),
+      onRetry(_, partial) {
+        results.set(key, { ...classifyTitle(book, partial.libraryResults), searchedAt: partial.searchedAt });
+        render();
+      }
+    });
     if (!hasSearchResults(data.libraryResults)) throw new Error('조회 실패');
     results.set(key, { ...classifyTitle(book, data.libraryResults), searchedAt: data.searchedAt });
     await writeSearchCache(title, data);

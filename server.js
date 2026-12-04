@@ -1,4 +1,7 @@
 import express from "express";
+import { createHash } from "node:crypto";
+import { getCache } from "@vercel/functions";
+import { withEunpyeongCache } from "./lib/eunpyeong-cache.js";
 import { collectSearchPages } from "./lib/search-pagination.js";
 import { isRetryableProviderError, withProviderRetry } from "./lib/provider-retry.js";
 import { createProviderSearchStore, createSearchRouter, searchClientKey } from "./lib/search-runtime.js";
@@ -150,13 +153,18 @@ app.get("/api/config/providers", (_, res) => {
   });
 });
 
+const liveSearch = createProviderSearchStore(searchProvider, { ttlMs: SEARCH_CACHE_TTL_MS });
+const getProviderResult = withEunpyeongCache(liveSearch.get, getCache({
+  namespace: "seoul-library-eunpyeong-v1",
+  keyHashFunction: key => createHash("sha256").update(key).digest("hex")
+}));
+
 app.use("/api/search", createSearchRouter({
   providers: searchProviders,
-  search: searchProvider,
+  get: getProviderResult,
   buildFlow: buildSearchFlow,
   validateQuery,
-  consumeRateLimit: consumeSearchRateLimit,
-  ttlMs: SEARCH_CACHE_TTL_MS
+  consumeRateLimit: consumeSearchRateLimit
 }));
 
 function buildSearchFlow(query, libraryResults) {
@@ -305,6 +313,7 @@ async function searchProvider(provider, query, { signal: parentSignal } = {}) {
       ok: false,
       statusCode: error.statusCode || 0,
       error: message,
+      ...(error.code === "EUNPYEONG_CATALOGUE_NOTICE" && { catalogueNotice: true }),
       retryable: timeoutController.signal.aborted || isRetryableProviderError(error),
       books: []
     };
@@ -350,7 +359,9 @@ function providerDataError(message) {
 function checkEunpyeongErrorPage($) {
   const redirect = $('meta[http-equiv="refresh" i]').toArray().some(meta =>
     /\/error\/error\.asp(?:[?#\s]|$)/i.test($(meta).attr("content") || ""));
-  if (redirect) throw providerDataError("은평구 도서관이 일시적으로 검색에 응답하지 않았습니다.");
+  if (redirect) throw Object.assign(providerDataError("은평구 도서관이 일시적으로 검색에 응답하지 않았습니다."), {
+    code: "EUNPYEONG_CATALOGUE_NOTICE", maxAttempts: 2
+  });
 }
 
 function collectProviderSearchPages(fetchPage, signal, retryOptions = {}) {
@@ -397,9 +408,6 @@ async function fetchSubscriptionCatalogBooks(provider, query, signal) {
 }
 
 async function fetchEunpyeongPublicBooks(provider, query, signal) {
-  // Both Eunpyeong catalogues sometimes return an HTTP 200 redirect to an
-  // error page. Space retries out so the electronic and paper searches don't
-  // keep hitting the same interruption together.
   return collectProviderSearchPages(async (page, signal) => {
     const url = new URL(constructURL(provider, query));
     url.searchParams.set("currentPageNo", String(page));
@@ -479,6 +487,9 @@ async function fetchEcoBooksForType(provider, query, signal, contentType) {
     const payload = await readProviderJSON(response, (data) => data?.data?.content, eunpyeong ? checkEunpyeongErrorPage : undefined);
     const list = payload.data.content;
     const totalResults = toFiniteNumber(payload.data.totalElements);
+    if (eunpyeong && (!Number.isInteger(totalResults) || totalResults < list.length || (page === 1 && totalResults > 0 && !list.length))) {
+      throw providerDataError("은평 전자도서관의 결과 수와 도서 목록을 확인할 수 없습니다.");
+    }
     return { response, books: parseBooksFromEcoPayload(payload, query, provider), totalResults, recordCount: list.length,
       hasMore: list.length > 0 && (totalResults === null ? list.length === 20 : page * 20 < totalResults) };
   }, signal, eunpyeong ? eunpyeongRetry : undefined);
@@ -1544,5 +1555,5 @@ export { searchProvider, libraryProviders, physicalProviders, externalProviders,
 
 // Background checks share the same provider parsers as interactive searches.
 export async function shelfProviders(title) {
-  return Promise.all(searchProviders.map(provider => searchProvider(provider, title)));
+  return Promise.all(searchProviders.map(provider => getProviderResult(provider, title, { fresh: true })));
 }

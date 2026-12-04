@@ -27,12 +27,44 @@ export function hasSearchResults(libraryResults) {
 
 export function eunpyeongRetryIds(cached, now = Date.now()) {
   return cached.libraryResults.filter(provider => {
-    if (!EUNPYEONG_SOURCES.has(provider.providerId) || provider.ok) return false;
+    if (!EUNPYEONG_SOURCES.has(provider.providerId)) return false;
+    if (provider.refreshFailed) return !(now - Date.parse(provider.attemptedAt) < EUNPYEONG_RETRY_INTERVAL_MS);
+    if (provider.ok) return false;
     // Older browser entries lack retryability and may already contain this incident.
     if (provider.retryable === undefined) return TRANSIENT_STATUS_CODES.has(provider.statusCode ?? 0);
+    if (provider.retryable && !provider.catalogueNotice && provider.error === '은평구 도서관이 일시적으로 검색에 응답하지 않았습니다.') return true;
     const lastAttempt = Date.parse(provider.checkedAt || cached.searchedAt);
     return provider.retryable && !(now - lastAttempt < EUNPYEONG_RETRY_INTERVAL_MS);
   }).map(provider => provider.providerId);
+}
+
+export async function recoverEunpyeongSearch(query, data, { signal, onRetry, providers } = {}) {
+  // A second search can succeed while all reads in the initial request failed.
+  // Only retry this specific catalogue notice, with a bound per user search.
+  for (const delay of [800, 2200]) {
+    const ids = data.libraryResults.filter(p => EUNPYEONG_SOURCES.has(p.providerId) &&
+      (!providers || providers.includes(p.providerId)) && !p.ok && p.catalogueNotice)
+      .map(p => p.providerId);
+    if (!ids.length) break;
+    signal?.throwIfAborted();
+    onRetry?.(ids, data);
+    await new Promise(resolve => setTimeout(resolve, delay));
+    signal?.throwIfAborted();
+    const params = new URLSearchParams({ q: query, providers: ids.join(',') });
+    try {
+      const timeout = AbortSignal.timeout(15_000);
+      const response = await fetch('/api/search?' + params, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      if (!response.ok) break;
+      const update = await response.json();
+      const byId = new Map(update.libraryResults.filter(p => ids.includes(p.providerId)).map(p => [p.providerId, p]));
+      if (!byId.size) break;
+      data = { ...data, searchedAt: update.searchedAt, libraryResults: data.libraryResults.map(p => byId.get(p.providerId) || p) };
+    } catch {
+      signal?.throwIfAborted();
+      break;
+    }
+  }
+  return data;
 }
 
 export async function readSearchCache(query, requireBookMetadata = false) {

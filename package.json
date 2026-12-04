@@ -14,6 +14,7 @@
     "build": "next build"
   },
   "dependencies": {
+    "@vercel/functions": "3.12.0",
     "cheerio": "^1.0.0",
     "express": "^4.21.2",
     "iconv-lite": "^0.6.3",
