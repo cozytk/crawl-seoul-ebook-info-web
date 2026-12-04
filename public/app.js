@@ -224,7 +224,8 @@ function retrySources(ids = incompleteProviderIds(state.config, state.providers)
   search(state.query, { preserve: true, providers: ids, fresh: true });
 }
 
-async function search(query, { historyMode = 'push', view, selection, preserve = false, providers, fresh = false } = {}) {
+async function search(query, { historyMode = 'push', view, selection, preserve = false, providers, fresh = false,
+  record = historyMode === 'push' && !preserve } = {}) {
   query = query.trim();
   if (!query || query.length > 80 || /[\u0000-\u001F\u007F]/.test(query)) {
     $('#q').value = query;
@@ -266,7 +267,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
   document.body.classList.add('has-query');
   document.title = `${query}${state.selection ? ` · ${state.selection.author}` : ''} 검색 — 서울의 서재`;
   syncURL(historyMode);
-  if (!preserve && historyMode === 'push') searchHistory.record(state.selection || query);
+  if (record) searchHistory.record(state.selection || query);
   $('#detail-title').textContent = query;
   $('#detail-author').textContent = state.selection?.author || '';
   const holder = $('#detail-jacket');
@@ -779,7 +780,10 @@ const searchHistory = mountSearchHistory({
 });
 loadConfig();
 const initialQuery = new URL(location.href).searchParams.get('q')?.trim();
-if (initialQuery) search(initialQuery, { historyMode: 'replace', view: readSearchView(location.href) });
+if (initialQuery) {
+  const record = performance.getEntriesByType('navigation')[0]?.type === 'navigate';
+  search(initialQuery, { historyMode: 'replace', view: readSearchView(location.href), record });
+}
 
 displayBooks($('#book-exhibit'), loadShelf());
 window.addEventListener('pageshow', () => displayBooks($('#book-exhibit'), loadShelf()));
