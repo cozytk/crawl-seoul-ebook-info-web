@@ -148,9 +148,19 @@ export function mountSearchHistory(onChange) {
         if (!active()) return;
         const shelf = outgoingShelf(target, Boolean(remote?.shelf));
         const outgoing = { ...mergeHistory(historyFor(target), remote), shelf };
-        remote = await exchange(currentCode, outgoing, device);
+        try {
+          remote = await exchange(currentCode, outgoing, device);
+        } catch (error) {
+          const transient = !error.status || error.status === 429 || error.status >= 500;
+          if (!retry || !transient || delay === 1700) throw error;
+          continue;
+        }
         if (!active()) return;
         accept(target, remote, shelf);
+        // A successful write is acknowledged immediately. A brief background
+        // readback gives regional caches time to expose another device's write.
+        if (retry) setTimeout(() => { if (active()) synchronize({ quiet: true }); }, 1700);
+        break;
       }
       message = '책장과 검색 기록을 동기화했어요.';
     })().catch(error => {

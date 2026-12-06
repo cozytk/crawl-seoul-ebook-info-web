@@ -16,7 +16,7 @@ async function device(engine, profile, id) {
   browsers.push(browser);
   const context = await browser.newContext({ ...devices[profile], baseURL, ignoreHTTPSErrors:Boolean(process.env.BROWSER_PROXY_TEST_CA),
     ...(engine === chromium && {userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'}),
-    ...(mode === 'upgrade' && {storageState:JSON.parse(await readFile(legacyDir+'/'+id+'.json','utf8'))}) });
+    ...(['upgrade','reopen'].includes(mode) && {storageState:JSON.parse(await readFile(legacyDir+'/'+id+'.json','utf8'))}) });
   // Only fresh synthetic profiles are used. Library lookup and background watch
   // creation are outside this test. The sync API and app assets are served live.
   await context.addInitScript(() => {
@@ -26,6 +26,13 @@ async function device(engine, profile, id) {
   await context.route('**/api/search?*', route => route.fulfill({json:{searchedAt:new Date().toISOString(),libraryResults:[]}}));
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
+  page.on('requestfailed', request => {
+    if (new URL(request.url()).pathname === '/api/history-sync') console.log(id, 'sync transport', request.failure()?.errorText);
+  });
+  page.on('response', response => {
+    if (new URL(response.url()).pathname === '/api/history-sync' && response.status() >= 400)
+      console.log(id, 'sync HTTP', response.status());
+  });
   await page.goto('/');
   return page;
 }
@@ -81,7 +88,7 @@ try {
   const mac = await device(chromium,'Desktop Chrome','mac');
   const phone = await device(webkit,'iPhone 13','phone');
   let code;
-  if (mode !== 'upgrade') {
+  if (!['upgrade','reopen'].includes(mode)) {
     await add(mac,[names.mac,names.shared]);
     await add(phone,[names.phone,names.shared]);
     code = await create(mac);
@@ -98,7 +105,14 @@ try {
       console.log('Reproduced: the same existing code leaves two different shelf lists.');
     }
   }
-  if (mode !== 'baseline') {
+  if (mode === 'reopen') {
+    // Reopen the pre-deployment profiles after the completed upgrade scenario.
+    // Their two old local lists must adopt all subsequent edits and deletions.
+    const final = expected([names.mac,'읽음'], names.shared, names.added, names.offline);
+    await Promise.all([mac,phone].map(p=>expect.poll(()=>visible(p),{timeout:90000}).toEqual(final)));
+    assert.deepEqual(errors,[]);
+    console.log('Both pre-deployment profiles recovered the four current books automatically without reviving the deleted book.');
+  } else if (mode !== 'baseline') {
     if (mode !== 'upgrade') { await sync(phone); await sync(mac); }
     const union = expected(names.mac,names.phone,names.shared);
     await Promise.all([mac,phone].map(p=>expect.poll(()=>visible(p),{timeout:90000}).toEqual(union)));
@@ -124,6 +138,17 @@ try {
     await Promise.all([mac.reload(),phone.reload()]);
     await see(mac,final); await see(phone,final);
     if (mode === 'new') {
+      // A temporary failure of the first manual request must recover within
+      // the same click. All following requests use the actual sync server.
+      await dialog(mac);
+      await mac.waitForLoadState('networkidle');
+      let failedOnce = false;
+      await mac.route('**/api/history-sync', route => {
+        failedOnce = true;
+        return route.fulfill({status:503,json:{}});
+      }, {times:1});
+      await sync(mac);
+      assert.ok(failedOnce);
       // Move this profile to another self-created group, then return to the first.
       await dialog(phone); await phone.locator('#history-disconnect').click();
       await create(phone); await close(phone);
