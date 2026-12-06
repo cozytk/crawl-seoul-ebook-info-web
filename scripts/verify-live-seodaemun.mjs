@@ -16,6 +16,7 @@ try {
    const source=page.locator('.source-row').filter({hasText:'서대문구립도서관'});
    await expect(source).toContainText(label==='success'?/[1-9]\d*개 이용 정보/:'결과 없음');
    await expect(source.locator('a').filter({hasText:'정회원 로그인'})).toHaveAttribute('href',/lib\.sdm\.or\.kr/);
+   await expect(source).toContainText('소장형은 14일');
    await source.scrollIntoViewIfNeeded();
    console.log(label,await page.locator('#progress-label').textContent(),await source.locator('.source-state').textContent());
    await page.screenshot({path:'test-results/live-seodaemun-'+label+'.png'});
@@ -24,7 +25,14 @@ try {
      await page.locator('#provider-filter').selectOption('seodaemun');
      const listing=page.locator('.availability-row .book-link').first();
      await expect(listing).toHaveAttribute('href',/ebook\.sdm\.or\.kr/);
-     console.log('detail',await listing.getAttribute('href'));
+     const title = '0.6의 공포, 사라지는 한국';
+     const book = page.locator('.book-card').filter({hasText:title}).first();
+     const opened = page.waitForEvent('popup');
+     await book.locator('.book-link').first().tap();
+     const official = await opened;
+     await expect(official.locator('body')).toContainText('0.6의 공포', {timeout:20000});
+     console.log('official detail', new URL(official.url()).hostname, title);
+     await official.close();
      await page.setViewportSize({width:320,height:568});
      await listing.scrollIntoViewIfNeeded();
      await page.screenshot({path:'test-results/live-seodaemun-320.png'});

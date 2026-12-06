@@ -30,7 +30,7 @@ const libraryProviders = [
     loginURL: "https://lib.sdm.or.kr/sdmlib/program/memberLogin.do?returnUrl=aHR0cHM6Ly9saWIuc2RtLm9yLmtyL3NkbWVib29rL2luZGV4LmRv",
     loginGuideURL: "https://lib.sdm.or.kr/sdmebook/menu/10181/contents/40049/contents.do",
     subscriptionGuideURL: "https://lib.sdm.or.kr/sdmebook/menu/10180/contents/40048/contents.do",
-    subscriptionDescription: "소장형 전자도서관을 검색합니다. 대출증을 발급받은 정회원은 구립도서관 홈페이지에서 로그인한 뒤 이용하세요. 구독형은 별도 목록이며, 월 10권·15일로 월 예산 소진 시 이용이 제한됩니다."
+    subscriptionDescription: "대출증이 있는 정회원은 처음에 구립도서관 홈페이지에서 로그인한 뒤 전자도서관에 들어가세요. 소장형은 14일 대출·1회 7일 연장입니다. 구독형은 별도 목록으로 월 10권·15일이며 월 예산 소진 시 이용이 제한됩니다."
   },
   { id: "nanet", name: "국회도서관", baseURL: "https://nanet.dkyobobook.co.kr/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://nanet.dkyobobook.co.kr/member/login.ink", loginGuideURL: "https://nanet.go.kr/eBook/eBookInfo.do", subscriptionListAvailable: true },
   { id: "junggu", name: "중구도서관", baseURL: "https://ebook.junggulib.or.kr/elibrary-front/search/searchList.ink?schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://ebook.junggulib.or.kr/elibrary-front/member/memberLogin.ink" },
