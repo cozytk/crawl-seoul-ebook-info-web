@@ -760,7 +760,7 @@ async function loadConfig() {
     const data = await response.json();
     state.config = [...(data.libraryProviders || []), ...(data.externalProviders || []), ...(data.physicalProviders || [])];
     $('#source-count').textContent = state.config.length;
-    $('#library-count').textContent = `${(data.libraryProviders || []).length}곳`;
+    $('#library-count').textContent = `${(data.libraryProviders || []).length}개 목록`;
     $('#subscription-count').textContent = `${(data.externalProviders || []).length}곳`;
     if (state.filters.provider !== 'all' && !state.config.some(p => p.id === state.filters.provider)) {
       state.filters.provider = 'all';

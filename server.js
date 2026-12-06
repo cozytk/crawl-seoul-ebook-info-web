@@ -8,6 +8,7 @@ import { createProviderSearchStore, createSearchRouter, searchClientKey } from "
 import { parseBookSuggestions } from "./lib/book-suggestions.js";
 import { normalizeIsbn } from "./public/book-identity.js";
 import { parseSamSearchPage, parseCremaClubSearchPage } from "./lib/subscription-catalogs.js";
+import { parseSenSearchPage, senSearchRequest } from "./lib/sen-catalog.js";
 import { load } from "cheerio";
 import iconv from "iconv-lite";
 import path from "node:path";
@@ -22,7 +23,24 @@ const PORT = process.env.PORT || 3199;
 // Where direct login is unverified, show the library’s official guide instead.
 // Seoul must start sign-in on its ebook homepage for SSO.
 const libraryProviders = [
-  { id: "seoul", name: "서울도서관", baseURL: "https://elib.seoul.go.kr/contents/search/content?t=EB&k={searchTerm}", isEucKR: false, loginURL: "https://elib.seoul.go.kr/main", loginViaHomepage: true },
+  { id: "seoul", name: "서울도서관", baseURL: "https://elib.seoul.go.kr/contents/search/content?t=EB&k={searchTerm}", isEucKR: false, loginURL: "https://elib.seoul.go.kr/main", loginViaHomepage: true, libraryModel: "mixed" },
+  { id: "sen", name: "서울시교육청 전자도서관", libraryModel: "mixed",
+    baseURL: "https://e-lib.sen.go.kr/contents/search?type=&searchOpt=0&searchKeyword={searchTerm}",
+    loginURL: "https://e-lib.sen.go.kr/login", loginGuideURL: "https://e-lib.sen.go.kr/contents/guide",
+    subscriptionDescription: "소장형·부커스 구독형·오디오북. 서울시교육청 도서관 대출회원 이용. 구독형은 월별 이용 한도가 소진될 수 있습니다." },
+  { id: "gangseo-owned", name: "강서구립도서관 소장형", catalogLayout: "yes24-library",
+    baseURL: "https://ebook.gangseo.seoul.kr/search/?srch_order=total&src_key={searchTerm}",
+    loginURL: "https://ebook.gangseo.seoul.kr/member/?mode=login", loginGuideURL: "https://lib.gangseo.seoul.kr/Ebook" },
+  { id: "gangseo-sub", name: "강서구립도서관 구독형",
+    baseURL: "https://gangseolib.dkyobobook.co.kr/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}",
+    loginURL: "https://gangseolib.dkyobobook.co.kr/member/memberLogin.ink", loginGuideURL: "https://lib.gangseo.seoul.kr/Ebook",
+    libraryModel: "subscription", subscriptionDescription: "교보문고 구독형. 월 예산·개인 대출 한도가 남아 있는지는 도서관에서 확인해 주세요." },
+  { id: "gangbuk-owned", name: "강북문화정보도서관 소장형",
+    baseURL: "https://ebook.gblib.or.kr/elibrary-front/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}",
+    loginURL: "https://ebook.gblib.or.kr/elibrary-front/member/memberLogin.ink", loginGuideURL: "https://ebook.gblib.or.kr/elibrary-front/helpDesk/pcGuide.ink" },
+  { id: "dongjak-owned", name: "동작구통합도서관 소장형",
+    baseURL: "https://ebook.dongjak.go.kr/elibrary-front/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}",
+    loginURL: "https://ebook.dongjak.go.kr/elibrary-front/member/memberLogin.ink", loginGuideURL: "https://ebook.dongjak.go.kr/elibrary-front/helpDesk/libraryGuide.ink" },
   { id: "eunpyeong-ebook", name: "은평구립도서관", baseURL: "https://epbook.eplib.or.kr/search?keyword={searchTerm}", apiBaseURL: "https://epbook.eplib.or.kr", isEucKR: false, loginURL: "https://epbook.eplib.or.kr/login", loginGuideURL: "https://eplib.or.kr/intro/contents/40001/contents.do" },
   {
     id: "seodaemun", name: "서대문구립도서관",
@@ -32,11 +50,21 @@ const libraryProviders = [
     subscriptionGuideURL: "https://lib.sdm.or.kr/sdmebook/menu/10180/contents/40048/contents.do",
     subscriptionDescription: "대출증이 있는 정회원은 처음에 구립도서관 홈페이지에서 로그인한 뒤 전자도서관에 들어가세요. 소장형은 14일 대출·1회 7일 연장입니다. 구독형은 별도 목록으로 월 10권·15일이며 월 예산 소진 시 이용이 제한됩니다."
   },
-  { id: "nanet", name: "국회도서관", baseURL: "https://nanet.dkyobobook.co.kr/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://nanet.dkyobobook.co.kr/member/login.ink", loginGuideURL: "https://nanet.go.kr/eBook/eBookInfo.do", subscriptionListAvailable: true },
+  { id: "seodaemun-sub", name: "서대문구립도서관 구독형",
+    baseURL: "https://sdmlib.dkyobobook.co.kr/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}",
+    loginURL: "https://lib.sdm.or.kr/sdmlib/program/memberLogin.do?returnUrl=aHR0cHM6Ly9saWIuc2RtLm9yLmtyL3NkbWVib29rL2luZGV4LmRv",
+    loginGuideURL: "https://lib.sdm.or.kr/sdmebook/contents/40048/contents.do", libraryModel: "subscription",
+    subscriptionDescription: "교보문고 구독형(이진아기념도서관). 정회원 로그인 후 이용하며, 월 예산이 소진되면 제한될 수 있습니다." },
+  { id: "yangcheon-sub", name: "양천구립도서관 구독형",
+    baseURL: "https://yclib.dkyobobook.co.kr/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}",
+    loginURL: "https://lib.yangcheon.or.kr/yclib/site/member/login.do?prepage=%2Fyclib%2Fsite%2Fguide%2Febook.do",
+    loginGuideURL: "https://lib.yangcheon.or.kr/yclib/site/guide/ebook.do", libraryModel: "subscription",
+    subscriptionDescription: "교보문고 구독형. 양천구립도서관 회원카드 소지자용이며 개인 월 한도는 도서관에서 확인해 주세요." },
+  { id: "nanet", name: "국회도서관", baseURL: "https://nanet.dkyobobook.co.kr/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://nanet.dkyobobook.co.kr/member/memberLogin.ink", loginGuideURL: "https://nanet.go.kr/eBook/eBookInfo.do", subscriptionListAvailable: true },
   { id: "junggu", name: "중구도서관", baseURL: "https://ebook.junggulib.or.kr/elibrary-front/search/searchList.ink?schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://ebook.junggulib.or.kr/elibrary-front/member/memberLogin.ink" },
   { id: "yongsan", name: "용산도서관", baseURL: "https://ebook.yslibrary.or.kr/elibrary-front/search/searchList.ink?schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://ebook.yslibrary.or.kr/elibrary-front/member/memberLogin.ink" },
   { id: "jungnang", name: "중랑도서관", baseURL: "https://ebook.jungnanglib.seoul.kr/elibrary-front/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://ebook.jungnanglib.seoul.kr/elibrary-front/member/memberLogin.ink" },
-  { id: "ydp", name: "영등포도서관", baseURL: "https://ydplib.dkyobobook.co.kr/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://ydplib.dkyobobook.co.kr/member/login.ink", loginGuideURL: "https://www.ydplib.or.kr/intro/20001/bbsPostDetail.do?postIdx=8172", subscriptionListAvailable: true },
+  { id: "ydp", name: "영등포도서관", baseURL: "https://ydplib.dkyobobook.co.kr/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://ydplib.dkyobobook.co.kr/member/memberLogin.ink", loginGuideURL: "https://www.ydplib.or.kr/intro/20001/bbsPostDetail.do?postIdx=8172", subscriptionListAvailable: true },
   { id: "gangnam", name: "강남구 전자도서관", baseURL: "https://ebook.gangnam.go.kr/elibbook/book_info.asp?search=title&strSearch={searchTerm}", isEucKR: true, loginURL: "https://ebook.gangnam.go.kr/elibmem/mem_login.asp" },
   { id: "dongdaemun", name: "동대문도서관", baseURL: "https://e-book.l4d.or.kr/elibrary-front/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://e-book.l4d.or.kr/elibrary-front/member/memberLogin.ink" },
   { id: "nowon", name: "노원구립도서관", baseURL: "https://eb.nowonlib.kr/elibrary-front/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://eb.nowonlib.kr/elibrary-front/member/memberLogin.ink" },
@@ -246,6 +274,8 @@ async function searchProvider(provider, query, { signal: parentSignal } = {}) {
     let result;
     if (provider.id === "seoul") {
       result = await fetchSeoulBooks(provider, query, controller.signal);
+    } else if (provider.id === "sen") {
+      result = await fetchSenBooks(query, controller.signal);
     } else if (provider.id === "seodaemun") {
       result = await collectProviderSearchPages(async (page, signal) => {
         const url = new URL(searchURL);
@@ -290,7 +320,9 @@ async function searchProvider(provider, query, { signal: parentSignal } = {}) {
                   confidence: "medium",
                   reason: "library_subscription_provider_listed"
                 }
-              : book.decision
+              : provider.libraryModel === "subscription" && isStrongTitleCandidate(book)
+                ? { state: "unknown", confidence: "low", reason: "library_subscription_provider_listed" }
+                : book.decision
         };
       });
 
@@ -453,6 +485,22 @@ async function fetchEunpyeongPublicBooks(provider, query, signal) {
   }, signal, eunpyeongRetry);
 }
 
+async function fetchSenBooks(query, signal) {
+  const failed = new Set();
+  const result = await collectProviderSearchPages(async (page, pageSignal) => {
+    const { url, headers } = senSearchRequest(query, page, queryHeaders);
+    const response = await fetch(url, { headers, signal: pageSignal });
+    assertProviderResponse(response);
+    const parsed = parseSenSearchPage(await response.json(), page, decideAvailability);
+    parsed.failed.forEach(group => failed.add(group));
+    return { response, ...parsed };
+  }, signal);
+  if (!failed.size) return result;
+  const groupNames = { searchTY01: "소장형", searchTY02: "구독형", searchTY03: "오디오북" };
+  const note = [...failed].map(key => groupNames[key]).join("·") + " 검색을 일부 확인하지 못했습니다.";
+  return { ...result, totalResults: null, partialResults: true, warning: [result.warning, note].filter(Boolean).join(" ") };
+}
+
 async function fetchSeoulBooks(provider, query, signal) {
   return collectProviderSearchPages(async (page, signal) => {
     const apiURL = new URL("/api/contents/search", provider.baseURL);
@@ -516,13 +564,14 @@ async function fetchEcoBooksForType(provider, query, signal, contentType) {
 async function fetchHtmlBooks(provider, query, signal) {
   return collectProviderSearchPages(async (page, signal) => {
     // Preserve Gangnam's EUC-KR bytes when adding pagination parameters.
-    const pageKey = provider.id === "jongno" || provider.id === "gangnam" ? "page_num" : "pageIndex";
+    const yes24Style = provider.id === "jongno" || provider.catalogLayout === "yes24-library";
+    const pageKey = yes24Style || provider.id === "gangnam" ? "page_num" : "pageIndex";
     const url = `${constructURL(provider, query)}&${pageKey}=${page}`;
     const response = await fetch(url, { headers: queryHeaders, signal });
     assertProviderResponse(response);
     const html = await decodeProviderHtml(response, provider);
     const $ = load(html);
-    const totalResults = provider.id === "jongno"
+    const totalResults = yes24Style
       ? pickNumber($(".total").text().replace(/,/g, ""), [/전체\s*(\d+)건/])
       : provider.id === "gangnam"
         ? pickNumber($(".book_list").text().replace(/,/g, ""), [/(\d+)종/])
@@ -530,10 +579,10 @@ async function fetchHtmlBooks(provider, query, signal) {
     if (totalResults === null) throw providerDataError("도서관 검색 결과 구조를 확인할 수 없습니다.");
     const books = parseBooksFromHtml(html, query, url);
     if (totalResults > 0 && !books.length) throw providerDataError("도서관 검색 결과는 있지만 도서 정보를 읽지 못했습니다.");
-    const pageSize = provider.id === "jongno" ? 10 : 20;
+    const pageSize = yes24Style ? 10 : 20;
     // Gangnam renders its empty-result message inside a .book placeholder.
     // A validated zero total is an empty search, not one unreadable book.
-    const recordCount = totalResults === 0 ? 0 : provider.id === "jongno" ? $(".ebook-list .bx").length
+    const recordCount = totalResults === 0 ? 0 : yes24Style ? $(".ebook-list .bx").length
       : provider.id === "gangnam" ? $(".book_list_body .book").length : $(".book_resultList > li").length;
     if (totalResults > 0 && !recordCount) throw providerDataError("도서관 검색 목록 구조가 변경되었습니다.");
     return { response, books, totalResults, recordCount,
@@ -1595,7 +1644,8 @@ function resolveLibraryModel(provider) {
   if (provider.physicalProvider) {
     return "physical";
   }
-  if (provider.contentTypes?.includes("SUBS")) return "mixed";
+  if (provider.libraryModel === "mixed" || provider.contentTypes?.includes("SUBS")) return "mixed";
+  if (provider.libraryModel === "subscription") return "subscription";
   return provider.subscriptionListAvailable ? "subscription" : "owned";
 }
 
