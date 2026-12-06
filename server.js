@@ -9,6 +9,7 @@ import { parseBookSuggestions } from "./lib/book-suggestions.js";
 import { normalizeIsbn } from "./public/book-identity.js";
 import { parseSamSearchPage, parseCremaClubSearchPage } from "./lib/subscription-catalogs.js";
 import { parseSenSearchPage, senSearchRequest } from "./lib/sen-catalog.js";
+import { parseOverdriveSearchPage } from "./lib/overdrive-catalog.js";
 import { load } from "cheerio";
 import iconv from "iconv-lite";
 import path from "node:path";
@@ -21,9 +22,18 @@ const app = express();
 const PORT = process.env.PORT || 3199;
 
 // Where direct login is unverified, show the library’s official guide instead.
-// Seoul must start sign-in on its ebook homepage for SSO.
+// Seoul's main library offers an official SSO link to its domestic ebook service.
 const libraryProviders = [
-  { id: "seoul", name: "서울도서관", baseURL: "https://elib.seoul.go.kr/contents/search/content?t=EB&k={searchTerm}", isEucKR: false, loginURL: "https://elib.seoul.go.kr/main", loginViaHomepage: true, libraryModel: "mixed" },
+  { id: "seoul", name: "서울도서관", baseURL: "https://elib.seoul.go.kr/contents/search/content?t=EB&k={searchTerm}", isEucKR: false, loginURL: "https://lib.seoul.go.kr/login", loginGuideURL: "https://lib.seoul.go.kr/rwww/html/ko/eLibHome.jsp", libraryModel: "mixed" },
+  { id: "seocho-overdrive", name: "서초구립도서관 국외 전자책", catalogLayout: "overdrive",
+    baseURL: "https://seocholib.overdrive.com/search?query={searchTerm}", loginURL: "https://seocholib.overdrive.com/account/sign-in",
+    loginGuideURL: "https://public.seocholib.or.kr/OverDrive" },
+  { id: "gwangjin-overdrive", name: "광진구립도서관 국외 전자책", catalogLayout: "overdrive",
+    baseURL: "https://gwangjinlib.overdrive.com/search?query={searchTerm}", loginURL: "https://gwangjinlib.overdrive.com/account/sign-in",
+    loginGuideURL: "https://gwangjinlib.seoul.kr/gjinfo/menu/11641/contents/40272/contents.do" },
+  { id: "gangnam-overdrive", name: "강남구립도서관 어린이 영어 원서", catalogLayout: "overdrive",
+    baseURL: "https://dogoklib.overdrive.com/search?query={searchTerm}", loginURL: "https://dogoklib.overdrive.com/account/sign-in",
+    loginGuideURL: "https://library.gangnam.go.kr/intro/menu/12320/contents/40031/contents.do" },
   { id: "sen", name: "서울시교육청 전자도서관", libraryModel: "mixed",
     baseURL: "https://e-lib.sen.go.kr/contents/search?type=&searchOpt=0&searchKeyword={searchTerm}",
     loginURL: "https://e-lib.sen.go.kr/login", loginGuideURL: "https://e-lib.sen.go.kr/contents/guide",
@@ -309,6 +319,14 @@ async function searchProvider(provider, query, { signal: parentSignal } = {}) {
       result = await fetchSeoulBooks(provider, query, controller.signal);
     } else if (provider.id === "sen") {
       result = await fetchSenBooks(query, controller.signal);
+    } else if (provider.catalogLayout === "overdrive") {
+      result = await collectProviderSearchPages(async (page, signal) => {
+        const url = new URL(searchURL);
+        if (page > 1) url.searchParams.set("page", String(page));
+        const response = await fetch(url, { headers: queryHeaders, signal });
+        assertProviderResponse(response);
+        return { response, ...parseOverdriveSearchPage(await response.text(), url.href) };
+      }, controller.signal);
     } else if (provider.id === "seodaemun") {
       result = await collectProviderSearchPages(async (page, signal) => {
         const url = new URL(searchURL);
@@ -802,11 +820,22 @@ function parseBooksFromSeoulPayload(payload) {
       }
       const rawStatusText = statusTextParts.join(" / ");
 
-      const detailURL = item?.contentsKey
-        ? `https://elib.seoul.go.kr/contents/detail.do?no=${encodeURIComponent(item.contentsKey)}`
-        : null;
+      // The domestic API also indexes the OverDrive collection. Do not duplicate
+      // those titles or use domestic subscription counts to claim availability.
+      const isOverdrive = item?.ownerCode === "OV";
+      const detailURL = isOverdrive && /^\d+$/.test(String(item?.contentsKey ?? ""))
+        ? `https://seoullib.overdrive.com/media/${item.contentsKey}`
+        : item?.contentsKey ? `https://elib.seoul.go.kr/contents/detail.do?no=${encodeURIComponent(item.contentsKey)}` : null;
 
       const isSubscriptionContent = /구독형/.test(compactText(item?.contentsTypeDesc || ""));
+      if (isOverdrive) return {
+        title, author, publisher, isbn: normalizeIsbn(item?.isbn || item?.isbn13),
+        storeName: "국외 · OverDrive", detailURL, contentKind: "ebook", contentType: "EB",
+        coverImageURL: item?.coverUrl || item?.coverMSizeUrl || item?.coverSSizeUrl || null,
+        holdingsCount: null, availableCount: null, loanedCount: null, reservationCount: null,
+        rawStatusText: "OverDrive 목록에 있음 · 대출·예약 상태는 원문에서 확인",
+        decision: { state: "unknown", confidence: "low", reason: "insufficient_signals" }
+      };
 
       return {
         title, author, publisher, isbn: normalizeIsbn(item?.isbn || item?.isbn13),
