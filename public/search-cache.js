@@ -21,13 +21,21 @@ function openCache() {
   return database;
 }
 
-// The upstream success cache lasts two minutes. A targeted refresh must not
-// reset the age of unrelated holdings in the browser snapshot.
-export function needsSearchRefresh(cached, catalog, now = Date.now()) {
-  return cached.libraryResults.some(provider => {
+// The two Eunpyeong sources share verified observations for ten minutes;
+// the other provider caches use two minutes. Keep their original timestamps.
+export function searchRefreshIds(cached, catalog, now = Date.now()) {
+  const known = new Set(catalog.map(source => source.id));
+  const received = new Set();
+  const refresh = new Set(eunpyeongRetryIds(cached,now));
+  for (const provider of cached.libraryResults) {
+    const id = provider.providerId;
+    received.add(id);
     const age = now - Date.parse(provider.attemptedAt || provider.checkedAt || cached.searchedAt);
-    return !(age >= 0 && age < 120_000);
-  }) || catalog.some(source => !cached.libraryResults.some(provider => provider.providerId === source.id));
+    const ttl = EUNPYEONG_SOURCES.has(id) && provider.ok && !provider.refreshFailed ? 600000 : 120000;
+    if (!(age >= 0 && age < ttl)) refresh.add(id);
+  }
+  for (const id of known) if (!received.has(id)) refresh.add(id);
+  return [...refresh].filter(id => !known.size || known.has(id));
 }
 
 export function hasSearchResults(libraryResults) {

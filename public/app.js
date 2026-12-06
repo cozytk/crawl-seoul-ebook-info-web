@@ -3,7 +3,7 @@ import { showRatings } from './ratings.js';
 import { syncWatch, pruneWatches, watchState } from './shelf-watch.js';
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, compareEntries, isSam, previewEntries, sourceIssues, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
 import { classifyTitle, loadShelf, registerTitles, saveShelf } from './shelf-model.js';
-import { needsSearchRefresh, eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, recoverEunpyeongSearch, writeSearchCache } from './search-cache.js';
+import { searchRefreshIds, formatCheckedAt, hasSearchResults, readSearchCache, recoverEunpyeongSearch, writeSearchCache } from './search-cache.js';
 import { bookIdentity, normalizeBookSelection, titleKey } from './book-identity.js';
 import { mountSearchHistory } from './search-history.js';
 import { mountBookPicker } from './book-picker.js';
@@ -307,16 +307,18 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       if (requestId !== state.requestId) return;
       const watched = watchState(state.selection || query).latest;
       if (cached && !(watched?.searchedAt > cached.searchedAt)) {
-        Object.assign(state, { providers: cached.libraryResults, searchedAt: cached.searchedAt, complete: true, fromStorage: true });
-        const retryIds = needsSearchRefresh(cached,state.config) ? null : eunpyeongRetryIds(cached);
-        if (retryIds && !retryIds.length) {
+        const configured = new Set(state.config.map(source => source.id));
+        const stored = configured.size ? cached.libraryResults.filter(p => configured.has(p.providerId)) : cached.libraryResults;
+        Object.assign(state, { providers: stored, searchedAt: cached.searchedAt, complete: true, fromStorage: true });
+        const retryIds = searchRefreshIds(cached,state.config);
+        if (!retryIds.length) {
           announce(`${query}의 저장된 검색 결과를 불러왔습니다.`);
           return;
         }
         recoveringStored = true;
-        providers = retryIds || undefined;
+        providers = configured.size && retryIds.length < configured.size ? retryIds : undefined;
         Object.assign(previous, { providers: state.providers.slice(), searchedAt: state.searchedAt, fromStorage: true });
-        Object.assign(state, { complete: false, retrying: new Set(retryIds || []), retryTotal: retryIds?.length || 0 });
+        Object.assign(state, { complete: false, retrying: new Set(providers || []), retryTotal: providers?.length || 0 });
         render();
       }
     }

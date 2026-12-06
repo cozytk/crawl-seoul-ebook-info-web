@@ -1,4 +1,4 @@
-import { needsSearchRefresh } from '../public/search-cache.js';
+import { searchRefreshIds } from '../public/search-cache.js';
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import express from "express";
@@ -168,7 +168,17 @@ test("compact event stream sends each provider once, with a completion marker an
 
 test("browser freshness uses the source check time and notices newly added catalogues", () => {
   const cached = {searchedAt:'2026-01-01T00:10:00Z',libraryResults:[{providerId:'a',checkedAt:'2026-01-01T00:01:00Z'}]};
-  assert.equal(needsSearchRefresh(cached,[{id:'a'}],Date.parse('2026-01-01T00:02:59Z')),false);
-  assert.equal(needsSearchRefresh(cached,[{id:'a'}],Date.parse(cached.searchedAt)),true);
-  assert.equal(needsSearchRefresh(cached,[{id:'b'}],Date.parse('2026-01-01T00:01:01Z')),true);
+  assert.deepEqual(searchRefreshIds(cached,[{id:'a'}],Date.parse('2026-01-01T00:02:59Z')),[]);
+  assert.deepEqual(searchRefreshIds(cached,[{id:'a'}],Date.parse(cached.searchedAt)),['a']);
+  assert.deepEqual(searchRefreshIds(cached,[{id:'b'}],Date.parse('2026-01-01T00:01:01Z')),['b']);
+});
+
+test("a five-minute-old verified Eunpyeong source does not retrigger every other provider", () => {
+  const time = Date.parse('2026-01-01T00:10:00Z');
+  const sources = [
+    {providerId:'eunpyeong-public',ok:true,checkedAt:'2026-01-01T00:05:00Z'},
+    {providerId:'seoul',ok:true,checkedAt:'2026-01-01T00:07:00Z'},
+    {providerId:'sen',ok:true,checkedAt:'2026-01-01T00:09:00Z'}
+  ];
+  assert.deepEqual(searchRefreshIds({libraryResults:sources},[],time),['seoul']);
 });
