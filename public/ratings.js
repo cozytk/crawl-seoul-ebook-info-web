@@ -2,6 +2,7 @@ import { bookIdentity } from './book-identity.js';
 
 const sites = { kyobo: '교보문고', yes24: 'YES24', aladin: '알라딘', sarak: '사락', watcha: '왓챠피디아', goodreads: 'Goodreads', amazon: 'Amazon', librarything: 'LibraryThing' };
 const messages = { not_found: '일치하는 책 없음', identity_mismatch: '판본 확인 필요', edition_required: 'ISBN이 있는 판본 선택 필요', unavailable: '판본·원서 정보 미확인', blocked: '조회 제한', timeout: '응답 지연', network_error: '연결 실패', parse_error: '평점 정보 확인 실패', unrated: '아직 평가 없음', not_provided: '점수 미제공' };
+const foreignSites = new Set(['goodreads', 'amazon', 'librarything']);
 const storage = 'seoul-library:ratings:v1';
 let controller;
 function node(tag, text, style) {
@@ -13,17 +14,18 @@ function node(tag, text, style) {
 function cache() {
   try { return JSON.parse(localStorage.getItem(storage)) || {}; } catch { return {}; }
 }
-function save(key, data, title, author) {
+function save(key, data, title, book) {
   const all = cache();
   const entries = Object.entries(all).filter(([k]) => k !== key).slice(-49);
-  entries.push([key, { data, title, author, version: 2, time: Date.now() }]);
+  entries.push([key, { data, title, author: book?.author, publisher: book?.publisher || all[key]?.publisher, version: 2, time: Date.now() }]);
   try { localStorage.setItem(storage, JSON.stringify(Object.fromEntries(entries))); } catch { /* Optional cache */ }
 }
-function ratingRows(query, rows, data, legacy = false) {
+function ratingRows(query, rows, data, legacy, isbn) {
   return Object.entries(sites).map(([id, name]) => {
       const row = rows.find(value => value.platform === id);
       const rated = Number.isFinite(row?.rating);
       const box = node('li', '', rated ? 'rating-card rated' : 'rating-card');
+      box.dataset.domain = foreignSites.has(id) ? 'foreign' : 'domestic';
       const label = node('strong', name);
       box.append(label);
       if (rated) {
@@ -38,20 +40,37 @@ function ratingRows(query, rows, data, legacy = false) {
           counts.push('원문 집계 ' + row.review_count.toLocaleString('ko-KR') + '개 (유형 미표기)');
         box.append(node('span', counts.join(' · '), 'rating-count'));
         const note = legacy ? '이전 조회 · 집계 범위 미검증' : row.edition_note;
-        if (note) box.append(node('small', note, 'rating-count'));
+        if (note && (legacy || !isbn || note !== '한국어판 ISBN ' + isbn)) box.append(node('small', note, 'rating-count'));
         if (row.previous) box.append(node('small', '최근 확인 실패 · 이전에 조회한 평점', 'rating-count'));
       } else {
         const state = data.statuses?.[id];
         box.append(node('span', messages[state] || (row ? '평점 미등록' : '평점 확인 필요'), 'rating-count'));
       }
       if (row?.url && /^https?:\/\//.test(row.url)) {
-        const link = node('a', name + ' ↗');
+        const link = node('a', name, 'rating-source');
         link.href = row.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-        link.setAttribute('aria-label', name + '에서 ' + (row.book_title || query) + ' 평점 보기');
+        link.setAttribute('aria-label', name + '에서 ' + (row.book_title || query) + ' 평점 보기 (새 창)');
         label.replaceChildren(link);
       }
       return box;
     });
+}
+
+function fillLedger(list, values, isbn, legacy) {
+  list.replaceChildren();
+  const groups = [];
+  for (const [domain, heading] of [['domestic', '국내 평점'], ['foreign', '해외 평점']]) {
+    const group = node('li', '', 'rating-domain');
+    const header = node('h4', heading);
+    if (domain === 'domestic' && isbn && !legacy) header.append(node('small', '선택한 판본 · ISBN ' + isbn));
+    const entries = node('ul', '');
+    const items = values.filter(row => row.dataset.domain === domain);
+    entries.append(...items);
+    group.append(header, entries);
+    list.append(group);
+    groups.push({group, items});
+  }
+  return () => { for (const {group, items} of groups) group.hidden = items.every(item => item.hidden); };
 }
 
 export async function showRatings(query, book, force = false) {
@@ -66,13 +85,14 @@ export async function showRatings(query, book, force = false) {
   const saved = cache()[key];
   const paint = (data, legacy = false) => {
     const rows = data.ratings.filter(row => !book || book.isbn || (!legacy && ['work', 'original_product'].includes(row.comparison_scope)) || bookIdentity(book, { title: row.book_title, author: row.author, isbn: row.isbn }) === 'match');
-    const values = ratingRows(query, rows, data, legacy);
+    const values = ratingRows(query, rows, data, legacy, book?.isbn);
     const rated = values.filter(value => value.classList.contains('rated'));
     const other = values.filter(value => !value.classList.contains('rated'));
-    grid.replaceChildren(...rated, ...other);
+    const updateGroups = fillLedger(grid, values, book?.isbn, legacy);
     missing.hidden = !rated.length || !other.length;
     const toggleMissing = expanded => {
       for (const value of other) value.hidden = !expanded;
+      updateGroups();
       missing.setAttribute('aria-expanded', String(expanded));
       missing.textContent = expanded ? '미확인 사이트 접기' : `평점 미확인 ${other.length}곳 보기`;
     };
@@ -106,7 +126,7 @@ export async function showRatings(query, book, force = false) {
         data.ratings.push({ ...old, previous: true });
       }
     }
-    save(key, data, query, book?.author);
+    save(key, data, query, book);
     paint(data);
   } catch {
     if (!current.signal.aborted) status.textContent = saved ? '평점을 갱신하지 못해 저장된 결과를 표시해요.' : '평점 사이트에 연결하지 못했어요.';
@@ -131,13 +151,18 @@ export function mountSavedRatings(panel) {
       const domestic = item.data.ratings.find(row => !['goodreads','amazon','librarything'].includes(row.platform) && row.book_title);
       const title = item.title || domestic?.book_title || key;
       const record = document.createElement('details');
-      record.append(node('summary', [title, item.author].filter(Boolean).join(' · ')));
+      const sameEditionName = items.some(([otherKey, other]) => otherKey !== key && other.title === item.title &&
+        other.author === item.author && other.publisher === item.publisher);
+      const identifier = sameEditionName && /^\d{10,13}$/.test(key) ? 'ISBN ' + key : '';
+      record.append(node('summary', [title, item.author, item.publisher, identifier].filter(Boolean).join(' · ')));
       record.addEventListener('toggle', () => {
         if (!record.open || record.querySelector('ul')) return;
         const stamp = new Date(item.time).toLocaleDateString('ko-KR');
-        record.append(node('p', [stamp + ' 조회', /^\d{10,13}$/.test(key) && 'ISBN ' + key, '이 기기에 저장'].filter(Boolean).join(' · '), 'book-stamp'));
+        record.append(node('p', stamp + ' 조회 · 이 기기에 저장', 'book-stamp'));
         const rows = document.createElement('ul');
-        rows.append(...ratingRows(title, item.data.ratings, item.data, item.version !== 2));
+        const isbn = /^\d{10,13}$/.test(key) ? key : null;
+        const legacy = item.version !== 2;
+        fillLedger(rows, ratingRows(title, item.data.ratings, item.data, legacy, isbn), isbn, legacy);
         record.append(rows);
       });
       list.append(record);

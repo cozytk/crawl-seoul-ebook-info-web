@@ -1,5 +1,7 @@
 """Run with PYTHONPATH=ratings_sources python -m unittest discover -s scripts -p test_catalog_ratings.py."""
 import unittest
+from unittest.mock import patch
+from crawlers.librarything import LibraryThingCrawler
 from models.book import PlatformRating
 from crawlers.aladin import parse_public_edition
 from rating_service.services.catalog_ratings import original_identity, select_original
@@ -29,3 +31,17 @@ class CatalogIdentityTests(unittest.TestCase):
                     candidate(title + " Study Guide", author, 10000, 0),
                     candidate(title, author, None, 100000), small, winner]
             self.assertIs(select_original(rows, title, [author]), winner)
+
+    def test_original_isbn_maps_to_librarythings_own_work_score(self):
+        source = LibraryThingCrawler()
+        def published_work(isbn):
+            self.assertEqual(isbn, "9780813947280")
+            source.book_isbn, source.book_author = isbn, "Terry Eagleton"
+            source._cached_rating, source._cached_review_count = 3.165, 0
+            source.text_review_count = 0
+            return "https://www.librarything.com/work/123", "Hope Without Optimism"
+        with patch.object(source, "_work_info", side_effect=published_work):
+            row = source.verified_work_record("9780813947280", "Hope Without Optimism", ["Terry Eagleton"])
+        self.assertEqual((row.platform, row.rating, row.rating_scale), ("librarything", 3.165, 5))
+        self.assertIsNone(row.rating_count)
+        self.assertEqual(row.text_review_count, 0)

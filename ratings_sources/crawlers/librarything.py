@@ -116,6 +116,14 @@ class LibraryThingCrawler(BaseHttpCrawler):
             self.failure_status = "parse_error"
         return None, ""
 
+    def verified_work_record(self, isbn, title, authors):
+        """Read a work linked by an independently verified original-edition ISBN."""
+        self.expected_identity(title, authors)
+        url, name = self._work_info(isbn)
+        if url and self._cached_rating is not None:
+            return self.result_record(isbn, url, name, self._cached_rating, self._cached_review_count)
+        return None
+
     def result_record(self, query, url, title, rating, count):
         record = super().result_record(query, url, title, rating, count)
         # LibraryThing aggregates editions as a work even for an ISBN lookup.

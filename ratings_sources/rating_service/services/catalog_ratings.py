@@ -27,6 +27,13 @@ def select_original(rows, title, authors):
                row.rating_count if row.rating_count is not None else -1), default=None)
 
 
+def original_label(result, platform, title):
+    result.comparison_scope = "original_product" if platform == "amazon" else "work"
+    scope = "상품 페이지 집계" if platform == "amazon" else "작품 전체 평점"
+    population = "검증한 검색 후보 기준" if result.rating_count is not None else "평가 수 미제공 · 순위 미확인"
+    result.edition_note = f"원제 {title} · {scope} · {population}"
+
+
 async def ratings(query, author=""):
     async with SearchTransport():
         explicit = is_isbn(query)
@@ -94,10 +101,7 @@ async def ratings(query, author=""):
                 if any(candidates) and not result:
                     failures.append("identity_mismatch")
                 if result:
-                    result.comparison_scope = "work" if platform != "amazon" else "original_product"
-                    scope = "작품 전체 평점" if platform != "amazon" else "상품 페이지 집계"
-                    count_note = "검증한 검색 후보 기준" if result.rating_count is not None else "평가 수 미제공 · 순위 미확인"
-                    result.edition_note = f"원제 {title} · {scope} · {count_note}"
+                    original_label(result, platform, title)
             else:
                 if not explicit:
                     return None, "edition_required"
@@ -125,7 +129,7 @@ async def ratings(query, author=""):
             if result and result.rating is not None:
                 return rating_dict(result), "done"
             if failures:
-                return (rating_dict(result) if result else None), failures[-1]
+                return (rating_dict(result) if result else None), next((reason for reason in ("blocked", "timeout", "network_error", "identity_mismatch", "parse_error") if reason in failures), failures[-1])
             if result:
                 return rating_dict(result), "unrated" if result.rating_count == 0 else "not_provided"
             return None, "not_found"
@@ -139,11 +143,31 @@ async def ratings(query, author=""):
                 return None, getattr(error, "status", "network_error")
 
         try:
-            findings = await asyncio.gather(*(bounded(platform) for platform in CRAWLERS))
+            findings = dict(zip(CRAWLERS, await asyncio.gather(*(bounded(platform) for platform in CRAWLERS))))
+            # A native bookstore result may identify an original-edition ISBN
+            # absent from the union catalogue. Check its public ISBN-to-work map.
+            # An Amazon score or review count must never become a LibraryThing score.
+            amazon, _ = findings["amazon"]
+            lt, _ = findings["librarything"]
+            item = metadata.result()[0] if metadata.done() and not metadata.cancelled() else None
+            identity = original_identity(item)
+            discovered = (amazon or {}).get("isbn")
+            if identity and discovered and is_isbn(discovered) and (not lt or lt.get("rating") is None):
+                title, authors = identity
+                try:
+                    candidate, _ = await asyncio.wait_for(run_parser(
+                        lambda: CRAWLERS["librarything"]().verified_work_record(discovered, title, authors)
+                    ), 6)
+                except (asyncio.TimeoutError, OSError, ValueError):
+                    candidate = None
+                result = select_original([candidate], title, authors)
+                if result:
+                    original_label(result, "librarything", title)
+                    findings["librarything"] = rating_dict(result), "done"
         finally:
             for task in (linked, metadata):
                 if not task.done():
                     task.cancel()
             await asyncio.gather(linked, metadata, return_exceptions=True)
-        return {"ratings": [row for row, _ in findings if row],
-                "statuses": {platform: status for platform, (_, status) in zip(CRAWLERS, findings)}}
+        return {"ratings": [row for row, _ in findings.values() if row],
+                "statuses": {platform: status for platform, (_, status) in findings.items()}}

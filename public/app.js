@@ -799,15 +799,16 @@ function renderSources() {
       const anchor = link(config.name, url);
       anchor.dataset.focusKey = `source:${config.id}`;
       actions.append(anchor);
+      const guides = config.subscriptionGuideURL ? el('div', 'source-actions source-access-links') : actions;
       const accessURL = safeURL(config.loginGuideURL || config.loginURL);
       if (!config.externalProvider && !config.physicalProvider && accessURL.startsWith('https://')) {
         const label = config.subscriptionGuideURL ? '소장형 이용 안내' : config.loginGuideURL ? '이용 안내' : config.loginViaHomepage ? '홈에서 로그인' : '로그인';
         const access = link(label, accessURL, 'source-access', `${config.name} ${label}`);
         access.dataset.focusKey = `access:${config.id}`;
-        actions.append(access);
+        guides.append(access);
       }
       if (config.subscriptionGuideURL) {
-        actions.append(link('정회원 로그인', config.loginURL, 'source-access'),
+        guides.append(link('정회원 로그인', config.loginURL, 'source-access'),
           link('구독형 이용 안내', config.subscriptionGuideURL, 'source-access'));
       }
       row.append(actions);
@@ -818,6 +819,7 @@ function renderSources() {
             : result.partialResults ? '일부 확인'
               : result.books?.length ? `${result.books.length}개 이용 정보` : '결과 없음';
       row.append(el('span', `source-state${issue ? ' is-warning' : result?.books?.length ? ' is-ok' : ''}`, status));
+      if (guides !== actions) row.append(guides);
       if (config.subscriptionDescription) row.append(el('p', 'source-description', config.subscriptionDescription));
       if (result?.refreshFailed) row.append(el('p', 'source-description', '도서관이 응답하지 않아 최근 확인한 결과를 표시합니다.'));
       if (result?.lastKnown) row.append(el('p', 'source-warning', `마지막 정상 조회는 ${formatCheckedAt(result.lastKnown.checkedAt)}이며 검색 결과는 ${result.lastKnown.count}건이었습니다. 현재 소장·대출 상태는 확인되지 않았습니다.`));
