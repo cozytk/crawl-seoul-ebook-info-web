@@ -248,3 +248,31 @@ html:has(#shelf-change:not([hidden])) { scroll-padding-top: 145px; }
   .shelf-title-line #recent-toggle { float: none; font-size: 13px; gap: 6px; }
   .saved-ratings { margin-block: 4px 12px; border-top: 0; }
 }
+
+.shelf-rating-summary {
+  grid-column: 2 / -1;
+  width: 100%;
+  max-width: 42rem;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+.shelf-rating-summary h5 { margin: 0 0 4px; font-size: 13px; font-weight: 650; color: var(--binding); }
+.shelf-rating-list { list-style: none; margin: 0; padding: 0; }
+.shelf-rating-row {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(5ch,auto) minmax(0,1.05fr);
+  align-items: baseline;
+  column-gap: 12px;
+  padding-block: 3px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.shelf-rating-source { overflow-wrap: anywhere; }
+.shelf-rating-source small, .shelf-rating-count small { display: inline-block; margin-inline-start: 5px; color: var(--secondary); font-size: 11px; }
+.shelf-rating-score { justify-self: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.shelf-rating-score small { color: var(--secondary); font-size: 12px; font-weight: 450; }
+.shelf-rating-count { color: var(--secondary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; word-break: keep-all; }
+@media (max-width: 760px) {
+  .shelf-rating-summary { grid-column: 1 / -1; margin-top: 6px; }
+}

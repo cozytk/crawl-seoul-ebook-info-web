@@ -1,7 +1,7 @@
 import { mountSearchHistory } from './search-history.js';
 import { loadFilters, saveFilter, OWNER_KEY, scopeKey, shelfOwner } from './shelf-local.js';
-import { mountSavedRatings } from './ratings.js';
-import { bookURL, coverURL, displayAuthor, displayBooks, jacket } from './book-display.js';
+import { editionRatings, mountSavedRatings, shelfRatingSummary } from './ratings.js';
+import { bookURL, coverURL, displayEdition, displayAuthor, displayBooks, jacket } from './book-display.js';
 import { migrateWatchKeys, syncWatch, pruneWatches, newerSnapshot, watchState, WATCH_POLL_MS } from './shelf-watch.js';
 import { classifyTitle, isReadingActive, loadShelf, needsDailyCheck, readingStatus, READING_STATES, registerTitles,
   saveShelf, shelfBook, shelfBookKey, shelfWorkKey, SHELF_KEY, updateReadingStatus } from './shelf-model.js';
@@ -20,6 +20,7 @@ const undo = $('#shelf-undo');
 const results = new Map();
 const queue = new Map();
 const running = new Set();
+let savedRatingRecords = {};
 let titles = loadShelf();
 migrateWatchKeys(titles);
 let displayedTitles = [...titles];
@@ -477,6 +478,13 @@ function renderBook(book, showPaid) {
   const name = author ? `${title} · ${author}` : title;
   search.setAttribute('aria-label', `${name} 소장처 비교`);
   links.append(search);
+  const ratings = editionRatings(savedRatingRecords,displayEdition(book,sourceBook));
+  if (canManage) {
+    const ratingLink = textLink(ratings.length ? '평점 상세' : '평점 보기', titleLink.href+'#reader-ratings');
+    ratingLink.dataset.action = 'ratings';
+    ratingLink.setAttribute('aria-label',name+' '+ratingLink.textContent);
+    links.append(ratingLink);
+  }
   if (checksAvailability && canManage && (result?.incomplete || result?.refreshFailed) && !waiting) {
     const retry = element('button', 'text-button', '다시 확인');
     retry.type = 'button';
@@ -487,6 +495,7 @@ function renderBook(book, showPaid) {
   actions.append(links);
   if (canManage) actions.append(bookManagement(book, name));
   row.append(actions);
+  if (ratings.length) row.append(shelfRatingSummary(ratings));
   return row;
 }
 
@@ -653,4 +662,7 @@ document.addEventListener('visibilitychange', reconcileWatches);
 window.addEventListener('online', reconcileWatches);
 setInterval(reconcileWatches, WATCH_POLL_MS);
 
-mountSavedRatings(document.getElementById('saved-ratings'));
+mountSavedRatings(document.getElementById('saved-ratings'), records => {
+  savedRatingRecords = records;
+  render();
+});

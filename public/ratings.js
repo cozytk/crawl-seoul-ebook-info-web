@@ -1,4 +1,4 @@
-import { bookIdentity } from './book-identity.js';
+import { bookIdentity, normalizeIsbn } from './book-identity.js';
 
 const sites = { kyobo: '교보문고', yes24: 'YES24', aladin: '알라딘', sarak: '사락', watcha: '왓챠피디아', goodreads: 'Goodreads', amazon: 'Amazon', librarything: 'LibraryThing' };
 const messages = { pending: '확인 중…', not_found: '일치하는 책 없음', identity_mismatch: '판본 확인 필요', edition_required: 'ISBN이 있는 판본 선택 필요', unavailable: '판본·원서 정보 미확인', blocked: '조회 제한', timeout: '응답 지연', network_error: '연결 실패', parse_error: '평점 정보 확인 실패', unrated: '아직 평가 없음', not_provided: '점수 미제공' };
@@ -176,17 +176,66 @@ export async function showRatings(query, book, force = false) {
   } finally { if (current === controller) retry.hidden = false; }
 }
 
+// The outer key binds foreign work scores to the selected Korean edition.
+// A title, author, cover or a different library copy cannot establish that link.
+export function editionRatings(records, edition) {
+  const isbn = normalizeIsbn(edition?.isbn);
+  const saved = isbn && records[isbn];
+  if (saved?.version !== 2 || !Array.isArray(saved.data?.ratings)) return [];
+  return Object.keys(sites).flatMap(platform => {
+    const row = saved.data.ratings.find(r => r?.platform === platform);
+    if (!Number.isFinite(row?.rating) || !Number.isFinite(row.rating_scale) || row.rating_scale <= 0 || row.rating < 0 || row.rating > row.rating_scale) return [];
+    const scope = foreignSites.has(platform) ? (platform === 'amazon' ? 'original_product' : 'work') : 'edition';
+    if (row.comparison_scope !== scope || (scope === 'edition' && normalizeIsbn(row.isbn) !== isbn)) return [];
+    return [row];
+  });
+}
+
+export function shelfRatingCount(row) {
+  const count = value => Number.isSafeInteger(value) && value >= 0;
+  const format = (label,value) => label+' '+value.toLocaleString('ko-KR')+'개';
+  if (count(row.rating_count)) return format('평가',row.rating_count);
+  const written = [];
+  if (count(row.text_review_count)) written.push(format('리뷰',row.text_review_count));
+  if (count(row.short_review_count)) written.push(format('짧은평',row.short_review_count));
+  return written.join(' · ') || '평가 수 미제공';
+}
+
+export function shelfRatingSummary(rows) {
+  if (!rows.length) return null;
+  const section = node('div','','shelf-rating-summary');
+  section.append(node('h5','조회한 평점'));
+  const list = node('ul','','shelf-rating-list');
+  for (const row of rows) {
+    const item = node('li','','shelf-rating-row');
+    item.dataset.platform = row.platform;
+    const source = node('span',sites[row.platform],'shelf-rating-source');
+    if (row.comparison_scope !== 'edition') source.append(node('small',
+      row.comparison_scope === 'work' ? '작품 전체' : '원서 상품'));
+    const score = node('strong',row.rating.toLocaleString('ko-KR',{maximumFractionDigits:3}),'shelf-rating-score');
+    score.append(node('small',' / '+row.rating_scale));
+    const counts = node('span',shelfRatingCount(row),'shelf-rating-count');
+    if (row.previous) counts.append(node('small','이전 조회'));
+    item.append(source,score,counts);
+    list.append(item);
+  }
+  section.append(list);
+  return section;
+}
+
 // Read-only on the shelf. Returning from a detail page, including via bfcache,
 // never schedules a rating crawl or a history-sync write.
-export function mountSavedRatings(panel) {
+export function mountSavedRatings(panel, onChange) {
   const list = panel.querySelector('.saved-rating-books');
   let signature;
   function update() {
-    const items = Object.entries(cache()).filter(([, item]) => Array.isArray(item?.data?.ratings))
+    const records = cache();
+    const items = Object.entries(records).filter(([, item]) => Array.isArray(item?.data?.ratings))
       .sort((a, b) => b[1].time - a[1].time);
     const next = JSON.stringify(items.map(([key, item]) => [key, item.time]));
     if (next === signature) return;
     signature = next;
+    onChange?.(records);
     panel.hidden = !items.length;
     panel.querySelector('summary span').textContent = items.length + '권';
     list.replaceChildren();

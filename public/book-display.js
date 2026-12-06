@@ -28,11 +28,16 @@ export function displayAuthor(value, sourceAuthor) {
   return book.author || sourceAuthor || starterEdition(book)?.author || '';
 }
 
+export function displayEdition(value, sourceBook) {
+  const book = shelfBook(value);
+  return starterEdition(book, sourceBook?.author) || book;
+}
+
 export function bookURL(value, sourceBook) {
   const book = shelfBook(value);
   const { title } = book;
   // A click on a verified jacket opens that edition. The saved record is untouched.
-  const { author, isbn } = starterEdition(book, sourceBook?.author) || book;
+  const { author, isbn } = displayEdition(value,sourceBook);
   return '/search?' + new URLSearchParams({ q: title, ...(author && { author }), ...(isbn && { isbn }) });
 }
 
