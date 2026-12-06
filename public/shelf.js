@@ -1,8 +1,10 @@
+import { mountSearchHistory } from './search-history.js';
+import { loadFilters, saveFilter, OWNER_KEY, scopeKey, shelfOwner } from './shelf-local.js';
 import { mountSavedRatings } from './ratings.js';
 import { bookURL, coverURL, displayAuthor, displayBooks, jacket } from './book-display.js';
-import { syncWatch, pruneWatches, newerSnapshot, watchState, WATCH_POLL_MS } from './shelf-watch.js';
+import { migrateWatchKeys, syncWatch, pruneWatches, newerSnapshot, watchState, WATCH_POLL_MS } from './shelf-watch.js';
 import { classifyTitle, isReadingActive, loadShelf, needsDailyCheck, readingStatus, READING_STATES, registerTitles,
-  saveShelf, shelfBook, shelfBookKey, SHELF_KEY, updateReadingStatus } from './shelf-model.js';
+  saveShelf, shelfBook, shelfBookKey, shelfWorkKey, SHELF_KEY, updateReadingStatus } from './shelf-model.js';
 import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, recoverEunpyeongSearch, writeSearchCache } from './search-cache.js';
 import { mountBookPicker } from './book-picker.js';
 
@@ -19,6 +21,9 @@ const results = new Map();
 const queue = new Map();
 const running = new Set();
 let titles = loadShelf();
+migrateWatchKeys(titles);
+let displayedTitles = [...titles];
+let displayedScope = shelfOwner();
 let removed;
 let pauseUntil = 0;
 let resumeTimer;
@@ -69,10 +74,14 @@ for (const option of readingOptions) option.parentElement.append(element('span',
 for (const preset of ['all', 'planned']) {
   $('#select-' + preset).addEventListener('click', () => {
     for (const option of readingOptions) option.checked = preset === 'all' || option.value === preset;
+    saveReadingFilter();
     render();
   });
 }
-readingFilter.addEventListener('change', render);
+function saveReadingFilter() {
+  saveFilter('reading', readingOptions.filter(option => option.checked).map(option => option.value));
+}
+readingFilter.addEventListener('change', () => { saveReadingFilter(); render(); });
 
 function showChange(message, key) {
   feedback('');
@@ -92,7 +101,7 @@ function revealBook(key) {
   const book = titles.find(item => shelfBookKey(item) === key);
   if (!book) return;
   readingOptions.find(input => input.value === readingStatus(book)).checked = true;
-  $('[data-view="all"]').click();
+  setView('all');
   const row = [...document.querySelectorAll('.shelf-lane:not([hidden]) .shelf-book')].find(row => row.dataset.bookKey === key);
   row?.scrollIntoView({ block: 'center' });
   row?.querySelector('.book-title-link').focus({ preventScroll: true });
@@ -101,10 +110,14 @@ $('#view-changed').addEventListener('click', () => revealBook(changedKey));
 document.querySelector('.shelf-filters').addEventListener('click', event => {
   const button = event.target.closest('[data-view]');
   if (!button) return;
-  view = button.dataset.view;
-  for (const option of document.querySelectorAll('[data-view]')) option.setAttribute('aria-pressed', String(option === button));
-  render();
+  saveFilter('view', button.dataset.view);
+  setView(button.dataset.view);
 });
+function setView(value) {
+  view = value;
+  for (const option of document.querySelectorAll('[data-view]')) option.setAttribute('aria-pressed', String(option.dataset.view === view));
+  render();
+}
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -118,7 +131,15 @@ function feedback(message) {
 }
 
 function persist() {
-  const saved = saveShelf(titles);
+  if (displayedScope !== shelfOwner()) {
+    updateFromStorage();
+    return ' 연결된 책장이 바뀌었어요. 현재 책장에서 다시 시도해 주세요.';
+  }
+  const saved = saveShelf(titles, displayedTitles);
+  if (saved) {
+    displayedTitles = loadShelf();
+    if (JSON.stringify(displayedTitles) !== JSON.stringify(titles)) applyTitles([...displayedTitles]);
+  }
   return saved ? '' : ' 브라우저에 저장할 수 없어 이 탭에서만 유지됩니다.';
 }
 
@@ -158,7 +179,7 @@ function register(lines, field) {
   if (update.added || update.updated || update.duplicates || field === bulk) field.value = update.invalid.join('\n');
   if (update.added) {
     readingOptions.find(input => input.value === 'planned').checked = true;
-    $('[data-view="all"]').click();
+    setView('all');
     changeBar.hidden = true;
     const latest = shelfBookKey(titles.at(-1));
     const jump = element('button', 'text-button', '담은 책 보기');
@@ -412,7 +433,10 @@ function renderBook(book, showPaid) {
   const info = element('div', 'shelf-book-info');
   info.append(heading);
   const credit = displayAuthor(book, result?.entry?.book.author);
-  if (credit) info.append(element('p', 'book-credit', credit));
+  const isbn = shelfBook(book).isbn;
+  const distinguish = isbn && titles.some(item => shelfBookKey(item) !== key && shelfWorkKey(item) === shelfWorkKey(book));
+  const details = [credit, distinguish && 'ISBN ' + isbn].filter(Boolean).join(' · ');
+  if (details) info.append(element('p', 'book-credit', details));
   const cover = element('a', 'shelf-cover-link');
   cover.href = titleLink.href;
   cover.tabIndex = -1;
@@ -574,16 +598,44 @@ function render() {
 
 $('#show-all-books').addEventListener('click', () => {
   for (const option of readingOptions) option.checked = true;
+  saveReadingFilter();
   const all = document.querySelector('[data-view="all"]');
   all.click();
   all.focus();
 });
 refresh.addEventListener('click', () => enqueue(titles, true));
-window.addEventListener('storage', (event) => {
-  if (event.key !== SHELF_KEY) return;
-  applyTitles(loadShelf());
-  reconcileWatches();
+let lastFilterSignature;
+function restoreFilters() {
+  const prefs = loadFilters();
+  const signature = JSON.stringify([shelfOwner(), prefs]);
+  if (signature === lastFilterSignature) return;
+  lastFilterSignature = signature;
+  for (const input of readingOptions) input.checked = prefs.reading ? prefs.reading.value.includes(input.value) : input.defaultChecked;
+  view = prefs.view?.value || 'all';
+  for (const tab of document.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed', String(view === tab.dataset.view));
+}
+function updateFromStorage() {
+  const next = loadShelf();
+  restoreFilters();
+  if (displayedScope !== shelfOwner()) {
+    displayedScope = shelfOwner();
+    removed = null;
+    changeBar.hidden = true;
+  }
+  if (JSON.stringify(displayedTitles) !== JSON.stringify(next)) {
+    displayedTitles = [...next];
+    applyTitles(next);
+    reconcileWatches();
+  }
+  render();
+}
+window.addEventListener('shelf-updated', updateFromStorage);
+window.addEventListener('storage', event => {
+  if (event.key === SHELF_KEY || event.key === OWNER_KEY || event.key === scopeKey(shelfOwner())) updateFromStorage();
 });
+window.addEventListener('pageshow', event => { if (event.persisted) updateFromStorage(); });
+restoreFilters();
+mountSearchHistory({ shelf:true, update() {}, open(book) { location.assign(bookURL(book)); } });
 
 function reconcileWatches() {
   if (document.hidden) return;

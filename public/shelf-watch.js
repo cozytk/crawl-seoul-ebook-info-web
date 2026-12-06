@@ -1,8 +1,25 @@
-import { isReadingActive, loadShelf, needsDailyCheck, shelfBook, shelfBookKey, SHELF_CHECK_INTERVAL } from './shelf-model.js';
+import { isReadingActive, loadShelf, needsDailyCheck, shelfBook, shelfBookKey, shelfWorkKey, SHELF_CHECK_INTERVAL } from './shelf-model.js';
 
 const prefix = 'seoul-library:watch:';
 export const WATCH_POLL_MS = 120_000;
 const nameOf = book => prefix + shelfBookKey(book);
+// Older versions keyed one watch per title and author. Move its registration
+// before polling or pruning so an existing edition keeps the same watch.
+export function migrateWatchKeys(books) {
+  for (const book of books) {
+    const name = nameOf(book);
+    const old = prefix + shelfWorkKey(book);
+    if (old === name || books.some(item => nameOf(item) === old)) continue;
+    try {
+      const value = localStorage.getItem(old);
+      if (!value) continue;
+      const saved = localStorage.getItem(name);
+      if (saved !== null && saved !== value) continue;
+      localStorage.setItem(name,value);
+      localStorage.removeItem(old);
+    } catch { /* Leave the original registration available for another attempt. */ }
+  }
+}
 function read(name) {
   try { return JSON.parse(localStorage.getItem(name)) || {}; } catch { return {}; }
 }

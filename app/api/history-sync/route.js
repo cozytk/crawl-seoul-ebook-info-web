@@ -1,6 +1,8 @@
 import { syncHistory } from '../../../lib/history-storage.js';
 import { HISTORY_LIMIT, SYNC_CODE_PATTERN, mergeHistory } from '../../../public/history-model.js';
 
+import { validShelf } from '../../../public/shelf-replica.js';
+
 export const dynamic = 'force-dynamic';
 
 const json = (data, status = 200) => Response.json(data, {
@@ -24,19 +26,21 @@ async function handle(request, write) {
     let data;
     try {
       const body = await request.text();
-      if (body.length > 32_000) return json({}, 413);
+      if (body.length > 1_000_000) return json({}, 413);
       data = JSON.parse(body);
     } catch { return json({}, 400); }
     if (!Array.isArray(data?.entries) || data.entries.length > HISTORY_LIMIT) return json({}, 400);
     const latest = Date.now() + 60_000;
     if (data.clearedAt > latest || data.entries.some(entry => entry?.at > latest)) return json({ error: 'clock' }, 400);
-    incoming = mergeHistory(data);
+    if (data.shelf !== undefined && !validShelf(data.shelf)) return json({error:'invalid_shelf'},400);
+    incoming = { ...mergeHistory(data), ...(data.shelf && {shelf:data.shelf}) };
   }
 
   try {
     const history = await syncHistory(code, incoming, device);
     return history ? json(history) : json({ error: 'unknown_code' }, 404);
   } catch (error) {
+    if (error instanceof RangeError) return json({error:'capacity'},413);
     console.warn('History sync storage unavailable', error.name);
     return json({ error: 'unavailable' }, 503);
   }

@@ -878,7 +878,10 @@ if (initialQuery) {
 }
 
 displayBooks($('#book-exhibit'), loadShelf());
-window.addEventListener('pageshow', () => {
+function refreshShelf() {
   displayBooks($('#book-exhibit'), loadShelf());
   if (state.query) updateSaveButton();
-});
+}
+
+window.addEventListener('pageshow', refreshShelf);
+window.addEventListener('shelf-updated', refreshShelf);

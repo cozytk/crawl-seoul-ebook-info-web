@@ -1,7 +1,8 @@
+import { createHistoryDialog } from './history-dialog.js';
+import { acceptShelf, CODE_KEY, OWNER_KEY, outgoingShelf, shelfGroupId, shelfOwner } from './shelf-local.js';
 import { emptyHistory, mergeHistory, SYNC_CODE_PATTERN } from './history-model.js';
 
 const HISTORY_KEY = 'seoul-library:history:v1';
-const CODE_KEY = 'seoul-library:history-code:v1';
 const DEVICE_KEY = 'seoul-library:history-device:v1';
 const LEGACY_KEY = 'seoul-library:recent';
 const INTERVAL = 30_000;
@@ -38,12 +39,12 @@ async function exchange(code, state, device) {
   const response = await fetch('/api/history-sync', {
     method: state ? 'POST' : 'GET',
     headers: { Authorization: 'Bearer ' + code, 'X-History-Device': device, ...(state && { 'Content-Type': 'application/json' }) },
-    ...(state && { body: JSON.stringify(state), keepalive: true }),
+    ...(state && { body: JSON.stringify(state) }),
     cache: 'no-store',
     signal: AbortSignal.timeout(10_000)
   });
   if (!response.ok) {
-    const error = new Error(response.status === 404
+    const error = new Error(response.status === 413 ? '책장이 동기화 용량을 초과했어요. 이 기기의 책장은 그대로 보관돼요.' : response.status === 404
       ? '연결 코드를 찾을 수 없어요. 연결된 기기에서 동기화한 뒤 코드를 다시 확인해 주세요.'
       : '서버에 연결하지 못했어요. 기록은 이 기기에 보관했어요.');
     error.status = response.status;
@@ -53,7 +54,7 @@ async function exchange(code, state, device) {
 }
 
 export function mountSearchHistory(onChange) {
-  const dialog = document.querySelector('#history-dialog');
+  const dialog = createHistoryDialog(onChange.shelf);
   const status = dialog.querySelector('#history-status');
   const actions = dialog.querySelector('#history-connected');
   const setup = dialog.querySelector('#history-setup');
@@ -62,6 +63,7 @@ export function mountSearchHistory(onChange) {
   const secret = dialog.querySelector('#history-secret');
   let code = read(CODE_KEY);
   let state = readHistory();
+  let stateOwner = read(OWNER_KEY);
   const device = read(DEVICE_KEY) || newCode().slice(5);
   store(DEVICE_KEY, device);
   let pending;
@@ -75,6 +77,22 @@ export function mountSearchHistory(onChange) {
     state = next;
     if (serialized !== read(HISTORY_KEY)) store(HISTORY_KEY, serialized);
     if (changed) render();
+  }
+
+  function historyFor(target) {
+    const owner = shelfOwner();
+    if (!owner || owner === target) return owner === stateOwner ? mergeHistory(state, readHistory()) : readHistory();
+    const saved = read(HISTORY_KEY + ':' + target);
+    return saved ? mergeHistory(JSON.parse(saved)) : emptyHistory();
+  }
+
+  function accept(target, remote, sent) {
+    const oldOwner = shelfOwner();
+    const history = mergeHistory(historyFor(target), remote);
+    if (oldOwner && oldOwner !== target) localStorage.setItem(HISTORY_KEY + ':' + oldOwner, JSON.stringify(readHistory()));
+    acceptShelf(target, remote.shelf, sent);
+    stateOwner = target;
+    persist(history);
   }
 
   function render() {
@@ -105,28 +123,38 @@ export function mountSearchHistory(onChange) {
   function synchronize({ quiet = false, retry = false } = {}) {
     if (!code || busy) return;
     if (pending) {
-      if (!quiet) rerun = { retry: retry || rerun?.retry };
+      if (!quiet) {
+        rerun = { retry: retry || rerun?.retry };
+        message = '책장과 검색 기록 동기화 중…';
+        render();
+      }
       return;
     }
     const currentCode = code;
-    const outgoing = mergeHistory(state, readHistory());
-    persist(outgoing);
-    if (!quiet) { message = '동기화 중…'; render(); }
+    const active = () => code === currentCode && read(CODE_KEY) === currentCode;
+    if (!quiet) { message = '책장과 검색 기록 동기화 중…'; render(); }
     pending = (async () => {
-      let remote = await exchange(currentCode, outgoing, device);
-      if (retry) {
-        for (const delay of [700, 1700]) {
-          await wait(delay);
-          if (code !== currentCode) return;
-          remote = await exchange(currentCode, mergeHistory(state, readHistory(), remote), device);
-          persist(mergeHistory(state, readHistory(), remote));
-        }
+      const target = await shelfGroupId(currentCode);
+      if (!active()) return;
+      let remote;
+      // Older versions already had a code but only stored search history.
+      // Inspect the group before deciding whether untouched starter books belong to it.
+      if (shelfOwner() !== target) {
+        try { remote = await exchange(currentCode, undefined, device); }
+        catch (error) { if (error.status !== 404) throw error; }
       }
-      if (code !== currentCode) return;
-      persist(mergeHistory(state, readHistory(), remote));
-      message = '검색 기록이 동기화됐어요.';
-    })().catch(() => {
-      if (code === currentCode) message = '동기화가 지연되고 있어요. 연결되면 다시 시도합니다.';
+      for (const delay of retry ? [0, 700, 1700] : [0]) {
+        if (delay) await wait(delay);
+        if (!active()) return;
+        const shelf = outgoingShelf(target, Boolean(remote?.shelf));
+        const outgoing = { ...mergeHistory(historyFor(target), remote), shelf };
+        remote = await exchange(currentCode, outgoing, device);
+        if (!active()) return;
+        accept(target, remote, shelf);
+      }
+      message = '책장과 검색 기록을 동기화했어요.';
+    })().catch(error => {
+      if (active()) message = error.status === 413 ? error.message : '동기화가 지연되고 있어요. 책장은 이 기기에 보관하고 다시 시도합니다.';
     }).finally(() => {
       pending = null;
       render();
@@ -147,9 +175,10 @@ export function mountSearchHistory(onChange) {
       return;
     }
     busy = true;
-    message = '기록을 가져오는 중…';
+    message = '책장과 검색 기록을 가져오는 중…';
     render();
     try {
+      const target = await shelfGroupId(value);
       let remote = emptyHistory();
       if (!create) {
         for (const delay of [0, 700, 1700]) {
@@ -158,11 +187,13 @@ export function mountSearchHistory(onChange) {
           catch (error) { if (error.status !== 404 || delay === 1700) throw error; }
         }
       }
-      const outgoing = mergeHistory(state, readHistory(), remote);
+      const shelf = outgoingShelf(target, Boolean(remote.shelf));
+      const outgoing = { ...mergeHistory(historyFor(target), remote), shelf };
       const updated = await exchange(value, outgoing, device);
+      if (read(CODE_KEY) && read(CODE_KEY) !== value) throw Error('다른 탭에서 이미 다른 코드에 연결했어요.');
+      accept(target, updated, shelf);
+      localStorage.setItem(CODE_KEY, value);
       code = value;
-      store(CODE_KEY, code);
-      persist(mergeHistory(state, readHistory(), updated));
       input.value = '';
       message = read(CODE_KEY) === code
         ? '이 기기를 연결했어요.'
@@ -200,6 +231,7 @@ export function mountSearchHistory(onChange) {
   }
 
   const openHistory = () => {
+    if (onChange.shelf) dialog.querySelector('#history-settings').open = true;
     dialog.showModal();
     synchronize({ quiet: true });
   };
@@ -239,16 +271,26 @@ export function mountSearchHistory(onChange) {
     history.replaceState(history.state, '', url);
     dialog.showModal();
     if (code && invite !== code) {
-      message = '이 기기는 이미 연결되어 있어요. 다른 기록을 연결하려면 이 기기의 연결부터 해제해 주세요.';
+      message = '이 기기는 이미 연결되어 있어요. 다른 책장을 연결하려면 이 기기의 연결부터 해제해 주세요.';
       render();
     } else if (code) synchronize();
     else void connect(invite);
   } else synchronize({ quiet: true });
+  window.addEventListener('shelf-edited', () => synchronize());
   window.addEventListener('online', () => synchronize());
-  window.addEventListener('pageshow', () => synchronize({ quiet: true }));
+  window.addEventListener('pageshow', () => {
+    code = read(CODE_KEY);
+    stateOwner = shelfOwner();
+    persist(readHistory());
+    render();
+    synchronize({ quiet:true });
+  });
   window.addEventListener('storage', event => {
     if (event.key === HISTORY_KEY) {
-      persist(mergeHistory(state, readHistory()));
+      const owner = shelfOwner();
+      const next = owner === stateOwner ? mergeHistory(state, readHistory()) : readHistory();
+      stateOwner = owner;
+      persist(next);
     } else if (event.key === CODE_KEY) {
       code = read(CODE_KEY);
       showCode();

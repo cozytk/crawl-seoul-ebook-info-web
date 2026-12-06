@@ -23,7 +23,7 @@
         <nav class="header-actions" aria-label="주 메뉴">
           <a href="/" class="button shelf-nav" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 5h5v15H4zM9 4h5v16H9zM16 5l4 14M4 15h5"/></svg>내 책장</a>
           <a href="/search" class="button button-quiet"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>책 검색</a>
-          <a href="/search#history" class="button button-quiet" aria-label="검색 기록 · 동기화"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2"/></svg>검색 기록</a>
+          <button type="button" id="open-history" aria-haspopup="dialog" class="button button-quiet" aria-label="책장 동기화와 검색 기록"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2"/></svg><span>책장 동기화</span></button>
         </nav>
       </div>
     </header>
@@ -140,7 +140,7 @@
           <ul class="shelf-books"></ul>
         </section>
         </div></div>
-        <p class="shelf-note">책장과 독서 상태는 이 브라우저에 저장됩니다. 이용 경로를 기다리는 책은 사이트를 닫아도 하루에 한 번 확인합니다.</p>
+        <p class="shelf-note">책장 동기화에서 같은 코드를 연결하면 다른 기기에서도 내 책장을 볼 수 있어요. 이용 경로를 기다리는 책은 사이트를 닫아도 하루에 한 번 확인합니다.</p>
       </section>
       <noscript><p class="search-warning">내 목록을 사용하려면 자바스크립트를 켜 주세요.</p></noscript>
     </main>

@@ -67,7 +67,7 @@
 .shelf-book-management[open] .shelf-status-trigger { border-color: var(--accent); color: var(--accent-dark); }
 .shelf-book-management[open] .shelf-status-trigger::after { transform: translateY(1px) rotate(225deg); }
 .shelf-book-menu {
-  position: absolute; z-index: 3; inset-inline-end: 0; inset-block-start: calc(100% + 4px);
+  position: absolute; z-index: 5; inset-inline-end: 0; inset-block-start: calc(100% + 4px);
   width: 154px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper);
   overflow-y: auto; overscroll-behavior: contain;
 }
