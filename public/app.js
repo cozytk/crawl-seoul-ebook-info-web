@@ -785,10 +785,19 @@ function renderSources() {
     for (const config of providers) {
       const result = state.providers.find(p => p.providerId === config.id);
       const row = el('div', 'source-row');
-      const url = result?.searchURL || config.baseURL?.replace('{searchTerm}', encodeURIComponent(state.query)) || config.loginURL;
+      const url = result?.searchURL || config.baseURL?.replace('{searchTerm}', encodeURIComponent(state.query));
+      const actions = el('div', 'source-actions');
       const anchor = link(config.name, url);
       anchor.dataset.focusKey = `source:${config.id}`;
-      row.append(anchor);
+      actions.append(anchor);
+      const accessURL = safeURL(config.loginGuideURL || config.loginURL);
+      if (!config.externalProvider && !config.physicalProvider && accessURL.startsWith('https://')) {
+        const label = config.loginGuideURL ? '이용 안내' : config.loginViaHomepage ? '홈에서 로그인' : '로그인';
+        const access = link(label, accessURL, 'source-access', `${config.name} ${label}`);
+        access.dataset.focusKey = `access:${config.id}`;
+        actions.append(access);
+      }
+      row.append(actions);
       const issue = result && sourceIssues([result]).length;
       const status = state.loading && state.retrying.has(config.id) ? '다시 확인 중' : !state.query ? (config.libraryModel === 'mixed' ? '대출형·구독형' : config.libraryModel === 'subscription' ? '구독형' : config.physicalProvider ? '실물 대출' : '대출형')
         : !result ? state.loading ? '확인 중' : '확인하지 못함'

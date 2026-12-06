@@ -51,6 +51,22 @@ try {
     }
     await page.goto(new URL('/search', baseURL).href);
     await expect(page.locator("#source-count")).toHaveText(String(providers.length));
+    await page.getByRole('button', { name: /검색처 안내/ }).click();
+    const sources = page.getByRole('dialog', { name: /검색처/ });
+    const seoulSearch = sources.getByRole('link', { name: '서울도서관 (새 창)', exact: true });
+    await expect(seoulSearch).toHaveAttribute('href', /elib\.seoul\.go\.kr\/contents\/search\/content/);
+    await expect(sources.getByRole('link', { name: '서울도서관 홈에서 로그인 (새 창)', exact: true }))
+      .toHaveAttribute('href', 'https://elib.seoul.go.kr/main');
+    const jungguLogin = sources.getByRole('link', { name: '중구도서관 로그인 (새 창)', exact: true });
+    await expect(jungguLogin).toHaveAttribute('href', 'https://ebook.junggulib.or.kr/elibrary-front/member/memberLogin.ink');
+    await expect(jungguLogin).toHaveAttribute('target', '_blank');
+    await expect(jungguLogin).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(sources.getByRole('link', { name: '국회도서관 로그인 (새 창)', exact: true })).toHaveCount(0);
+    await expect(sources.getByRole('link', { name: '국회도서관 이용 안내 (새 창)', exact: true }))
+      .toHaveAttribute('href', 'https://nanet.go.kr/eBook/eBookInfo.do');
+    assert.equal(await sources.evaluate((dialog) => dialog.scrollWidth > dialog.clientWidth), false, `sources overflow at ${width}`);
+    await page.keyboard.press('Escape');
+    await expect(sources).toBeHidden();
     const search = async () => {
       await page.locator("#q").fill(query);
       await page.locator("#search-form").evaluate((form) => form.requestSubmit());
