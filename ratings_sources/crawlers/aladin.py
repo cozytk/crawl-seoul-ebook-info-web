@@ -9,10 +9,56 @@ import urllib.parse
 import urllib.request
 
 from .base_http import BaseHttpCrawler
-from .utils import title_score, is_isbn, clean_isbn, author_matches, candidate_score
+from .utils import title_score, is_isbn, clean_isbn, author_matches, candidate_score, book_node, valid_rating, count_number, isbn_matches
 from models.book import PlatformRating
 from bs4 import BeautifulSoup
 import re
+
+
+def parse_public_edition(html_text, isbn):
+    """Read only the identified Korean product, never related-book widgets."""
+    soup = BeautifulSoup(html_text, "html.parser")
+    identifier = soup.select_one('meta[property="books:isbn"]')
+    if not identifier or not isbn_matches(isbn, [identifier.get("content", "")]):
+        return None
+    record = book_node(soup, "") or {}
+    title = record.get("name")
+    byline = record.get("author") or []
+    names = [entry["name"] for entry in (byline if isinstance(byline, list) else [byline])
+             if isinstance(entry, dict) and entry.get("name")]
+    writer = ", ".join(names)
+    if not title or not writer:
+        return None
+    aggregate = record.get("aggregateRating") or {}
+    scale = aggregate.get("bestRating")
+    score = valid_rating(aggregate.get("ratingValue"), 10, scale) if scale is not None else None
+    ratings = count_number(aggregate.get("ratingCount"))
+    counts = {}
+    for anchor in soup.select('a[href]'):
+        match = re.fullmatch(r"(100자평|리뷰)\s*\(([\d,]+)\)", anchor.get_text(strip=True))
+        if match:
+            counts.setdefault(match[1], count_number(match[2]))
+    if ratings == 0 or (score == 0 and not any(counts.values())):
+        score = None
+    original = soup.find('a', string=re.compile(r"^\s*원제\s*[:：]"))
+    original_title = re.sub(r"\s*\(\d{4}년\)\s*$", "", re.split(r"[:：]", original.get_text(strip=True), 1)[1]).strip() if original else None
+    roman_names = [part.strip() for name in names for part in name.split(",")
+                   if re.fullmatch(r"[A-Za-zÀ-ž][A-Za-zÀ-ž .’'\-]+", part.strip())]
+    publisher = record.get("publisher")
+    return {"title": title, "author": writer, "isbn": identifier["content"],
+            "url": f"https://www.aladin.co.kr/shop/wproduct.aspx?ISBN={isbn}",
+            "rating": score, "rating_count": ratings, "text_review_count": counts.get("리뷰"),
+            "short_review_count": counts.get("100자평"), "original_title": original_title,
+            "original_author": roman_names, "publisher": publisher.get("name") if isinstance(publisher, dict) else None}
+
+
+def public_edition(isbn):
+    from .transport import active_transport
+    def read():
+        url = f"https://www.aladin.co.kr/shop/wproduct.aspx?ISBN={clean_isbn(isbn)}"
+        return parse_public_edition(AladinCrawler()._fetch_html(url), isbn)
+    transport = active_transport()
+    return transport.memo(("aladin-public-edition", isbn), read) if transport else read()
 
 
 class AladinCrawler(BaseHttpCrawler):

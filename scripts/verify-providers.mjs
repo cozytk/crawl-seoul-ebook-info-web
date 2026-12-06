@@ -1,6 +1,6 @@
 const baseURL = process.env.BASE_URL || "http://localhost:3199";
 const query = process.env.VERIFY_QUERY || "채식주의자";
-const minimumProviderCount = Number(process.env.MIN_PROVIDER_COUNT || 14);
+const minimumProviderCount = Number(process.env.MIN_PROVIDER_COUNT || 15);
 
 const config = await fetchJSON("/api/config/providers");
 const libraryProviders = config.libraryProviders || [];
@@ -34,7 +34,7 @@ if (!parsedProviders.length) {
 }
 
 const supportedIds = new Set(providers.map((provider) => provider.id));
-for (const requiredId of ["eunpyeong-ebook", "seocho", "seoul", "millie", "eunpyeong-public", "kyobo-sam", "yes24-cremaclub"]) {
+for (const requiredId of ["seodaemun", "eunpyeong-ebook", "seocho", "seoul", "millie", "eunpyeong-public", "kyobo-sam", "yes24-cremaclub"]) {
   if (!supportedIds.has(requiredId)) {
     fail(`required provider missing: ${requiredId}`);
   }

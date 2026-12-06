@@ -59,7 +59,9 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
       const credit = document.createElement('span');
       credit.className = 'book-option-credit';
       title.textContent = book.title;
-      credit.textContent = [book.author, book.publisher].filter(Boolean).join(' · ');
+      const sameCredit = book.isbn && books.some(other => other !== book && other.title === book.title &&
+        other.author === book.author && other.publisher === book.publisher);
+      credit.textContent = [book.author, book.publisher, sameCredit && 'ISBN ' + book.isbn].filter(Boolean).join(' · ');
       button.type = 'button';
       info.append(title, credit);
       button.append(cover, info);

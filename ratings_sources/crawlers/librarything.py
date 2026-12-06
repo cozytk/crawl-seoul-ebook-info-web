@@ -86,15 +86,15 @@ class LibraryThingCrawler(BaseHttpCrawler):
                 if score is None:
                     self.failure_status = "parse_error"
                     continue
-                candidates.append((count_number(item.get("copies")) or 0, requested, work, score, item))
+                candidates.append((requested, work, score, item))
             if not candidates:
                 return None, ""
             # Catalog ISBN lists can contain an erroneous cross-work link. A
             # single popular namesake must not beat the work supported by many
             # independently numbered editions. ISBN-10/13 pairs were already
             # collapsed above, so each vote represents one distinct ISBN.
-            support={work:sum(entry[2]==work for entry in candidates) for _,_,work,_,_ in candidates}
-            _, clean, work, score, item=max(candidates,key=lambda entry:(support[entry[2]],entry[0]))
+            support={work:sum(entry[1]==work for entry in candidates) for _,work,_,_ in candidates}
+            clean, work, score, item=max(candidates,key=lambda entry:support[entry[1]])
             self._cached_rating = score / 2 if score > 0 else None
             self.text_review_count = count_number(item.get("reviews"))
             self.rating_count = None
@@ -291,7 +291,7 @@ class LibraryThingCrawler(BaseHttpCrawler):
         return rating, review_count
 
     def _select_best_link(self, links: list[Tag], query: str) -> Tag | None:
-        """제목 매칭 + 리뷰 수 기준으로 최적 링크 선택"""
+        """Find a matching work; a written review count cannot rank voters."""
         if not links:
             return None
 
@@ -299,7 +299,7 @@ class LibraryThingCrawler(BaseHttpCrawler):
             link for link in links
             if self._is_title_match(query, link.get_text(strip=True))
         ]
-        return max(matched, key=lambda link: self._extract_rating_from_search_link(link)[1], default=None)
+        return next(iter(matched), None)
 
     def _search_via_search_page(self, keyword: str) -> tuple[str | None, str]:
         """검색 페이지를 통한 검색 및 폴백"""

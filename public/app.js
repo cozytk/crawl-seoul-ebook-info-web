@@ -1,7 +1,7 @@
 import { coverURL, displayBooks } from './book-display.js';
 import { showRatings } from './ratings.js';
 import { syncWatch, pruneWatches, watchState } from './shelf-watch.js';
-import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, isSam, previewEntries, sourceIssues, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
+import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, compareEntries, isSam, previewEntries, sourceIssues, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
 import { classifyTitle, loadShelf, registerTitles, saveShelf } from './shelf-model.js';
 import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, recoverEunpyeongSearch, writeSearchCache } from './search-cache.js';
 import { bookIdentity, normalizeBookSelection, titleKey } from './book-identity.js';
@@ -282,7 +282,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
     $('#detail-title').focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
-  $('#detail-author').textContent = state.selection?.author || '';
+  $('#detail-author').textContent = [state.selection?.author, state.selection?.publisher].filter(Boolean).join(' · ');
   const holder = $('#detail-jacket');
   const coverSrc = coverURL(state.selection || query);
   if (holder.dataset.src !== coverSrc) {
@@ -436,6 +436,7 @@ function render() {
     ? retrying ? `${state.retryTotal}곳 중 ${progressDone}곳 확인 · 다시 확인 중` : `${total || '전체'}곳 중 ${completed}곳 확인 · 검색 중`
     : state.stopped ? `검색 중지 · ${completed}곳의 결과 확인`
       : state.error ? `연결 중단 · ${completed}곳의 결과 확인`
+        : issues.length ? `${completed - issues.length}곳 확인 · ${issues.length}곳 미완료`
         : `${completed}곳 확인 완료${state.searchedAt ? ` · ${new Date(state.searchedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}` : ''}`;
   $('#coverage-status').textContent = issues.length ? `미완료 ${issues.length}곳 · 검색처 상태 ↗` : '검색처 상태 보기 ↗';
   const warning = $('#search-warning');
@@ -446,7 +447,7 @@ function render() {
     warning.append(el('p', '', state.error
       ? `${state.error} 도착한 결과는 아래에서 확인할 수 있어요.`
       : state.stopped ? '검색을 중지했어요. 아직 확인하지 못한 검색처가 있습니다.'
-        : `${issues.length}곳의 검색 결과를 모두 확인하지 못했어요. 해당 도서관에도 책이 있을 수 있습니다.`));
+        : `${issues.slice(0, 2).map(p => p.providerName).join('·')}${issues.length > 2 ? ` 외 ${issues.length - 2}곳` : ''}의 응답이 불완전합니다. 소장 여부를 다시 확인하세요.`));
     const actions = el('div', 'warning-actions');
     const addAction = (label, key, action) => {
       const control = button(label, 'text-button', action);
@@ -487,7 +488,7 @@ function renderRecommendation(entries) {
   container.hidden = !candidate;
   if (!candidate) return;
   const { provider, book } = candidate;
-  const signature = `${state.requestId}:${candidate.key}:${book.decision.state}:${book.rawStatusText}:${provider.checkedAt}`;
+  const signature = `${state.requestId}:${candidate.key}:${book.decision.state}:${book.rawStatusText}:${provider.checkedAt}:${state.config.length}`;
   if (container.dataset.signature === signature) return;
   container.dataset.signature = signature;
   container.replaceChildren();
@@ -502,41 +503,49 @@ function renderRecommendation(entries) {
   if (!state.selection || titleKey(book.title) !== titleKey(state.query)) {
     copy.append(el('p', 'recommendation-author', [book.title, book.author].filter(Boolean).join(' · ')));
   }
-  const condition = provider.isExternalProvider ? book.subscriptionPlanLabels?.length ? `${book.subscriptionPlanLabels.join(' · ')} 구독 필요` : '서비스 구독 필요' : formatOf(candidate) === 'physical' ? '도서관 방문 · 회원 대출' : '도서관 회원 이용';
+  const condition = provider.isExternalProvider ? book.subscriptionPlanLabels?.length ? `${book.subscriptionPlanLabels.join(' · ')} 구독 필요` : '서비스 구독 필요' : formatOf(candidate) === 'physical' ? '도서관 방문 · 회원 대출' : provider.providerId === 'seodaemun' ? '소장형 · 대출증 소지 정회원' : '도서관 회원 이용';
   copy.append(el('p', 'recommendation-detail', `${formatLabels[formatOf(candidate)]} · ${condition}`));
-  const label = !available ? '예약하러 가기' : provider.providerId === 'millie' ? `밀리의서재에서 ${formatOf(candidate) === 'audio' ? '듣기' : '읽기'}`
-    : formatOf(candidate) === 'physical' ? '소장 위치 확인' : formatOf(candidate) === 'audio' ? '들으러 가기' : '읽으러 가기';
+  const label = !provider.isExternalProvider ? (formatOf(candidate) === 'physical' ? '소장 위치 확인' : '도서관에서 확인')
+    : provider.providerId === 'millie' && available ? `밀리의서재에서 ${formatOf(candidate) === 'audio' ? '듣기' : '읽기'}` : '공식 서비스에서 확인';
   const action = link(label, book.detailURL || provider.searchURL, 'button button-primary', `${label} · ${name} ${book.title}`);
   container.append(mark, copy, action);
+  if (provider.providerId === 'seodaemun') {
+    const config = state.config.find(p => p.id === provider.providerId);
+    if (config?.loginGuideURL) container.append(link('첫 대출 · 정회원 이용 안내', config.loginGuideURL, 'route-guide'));
+  }
 }
-// A subscription may be the fastest route but isn't available to every reader.
+// A keyword can describe different editions. Compare only identified records.
 function renderLibraryOptions(entries, candidate) {
   const panel = $('#library-options');
-  const library = state.selection && candidate?.provider.isExternalProvider
-    ? entries.filter(e => !e.provider.isExternalProvider && !isSam(e)) : [];
-  const options = ['ebook', 'physical'].map(format =>
-    bestEntry(library.filter(e => formatOf(e) === format), state.query, state.selection)
-  ).filter(Boolean);
+  const edition = state.selection || (candidate?.book.author && { title: candidate.book.title, author: candidate.book.author });
+  const ordered = edition && candidate ? entries.filter(entry => entry.key !== candidate.key && !entry.provider.isExternalProvider &&
+    bookIdentity(edition, entry.book) === 'match').sort(compareEntries) : [];
+  const seen = new Set([candidate && (candidate.book.localLibraryName || candidate.provider.providerId)]);
+  const options = ordered.filter(entry => {
+    const location = entry.book.localLibraryName || entry.provider.providerId;
+    if (seen.has(location)) return false;
+    seen.add(location);
+    return true;
+  }).slice(0, 3);
   panel.hidden = !options.length;
-  const signature = JSON.stringify([state.requestId, options.map(e => [e.key, e.book.decision.state])]);
+  const signature = JSON.stringify([state.requestId, options.map(e => [e.key, e.book.decision?.state, e.book.availableCount])]);
   if (signature === panel.dataset.signature) return;
   panel.dataset.signature = signature;
-  const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.format : null;
-  panel.replaceChildren(el('h3', '', '도서관 회원이라면'));
+  const focused = panel.contains(document.activeElement) && document.activeElement.dataset.focusKey;
+  panel.replaceChildren(el('h3', '', '다른 소장처 비교'));
   for (const entry of options) {
     const { book, provider } = entry;
     const name = book.localLibraryName || provider.providerName;
-    const format = formatOf(entry);
+    const format = formatLabels[formatOf(entry)];
     const available = stateLabel(entry);
-    const description = el('span', '', formatLabels[format]);
     const destination = link('', book.detailURL || provider.searchURL, 'library-option',
-      `${formatLabels[format]} ${name} ${available} · ${book.title}`);
-    destination.dataset.format = format;
-    const label = el('strong', '', name);
-    if (book.isLargePrint) label.append(' (큰글자책)');
-    destination.prepend(description, label, el('span', 'availability ' + book.decision.state, available));
+      `${name} ${format} ${available} · ${book.title} 공식 사이트에서 확인`);
+    destination.dataset.focusKey = 'compare:' + entry.key;
+    const identity = el('span', 'comparison-place');
+    identity.append(el('strong', '', name), el('small', '', [format, book.storeName === '소장형' ? '소장형' : '', book.isLargePrint ? '큰글자책' : ''].filter(Boolean).join(' · ')));
+    destination.prepend(identity, el('span', 'availability ' + (book.decision?.state || 'unknown'), available));
     panel.append(destination);
-    if (focused === format) destination.focus({ preventScroll: true });
+    if (focused === destination.dataset.focusKey) destination.focus({ preventScroll: true });
   }
 }
 function renderBooks(entries = entriesFrom(state.providers, state.selection)) {
@@ -637,7 +646,7 @@ function renderBook(group, paid) {
   }
   const heading = el('div', 'book-heading');
   const tags = el('div', 'book-labels');
-  if (group.entries.some(e => e.book.isExactTitleMatch)) tags.append(el('span', 'tag tag-exact', '제목 일치'));
+  if (!state.selection && group.entries.some(e => e.book.isExactTitleMatch)) tags.append(el('span', 'tag tag-exact', '제목 일치'));
   if (!group.strong && !state.selection) tags.append(el('span', 'tag tag-weak', '관련 검색 결과'));
   for (const format of new Set(group.entries.map(formatOf))) tags.append(el('span', 'tag', formatLabels[format]));
   if (group.entries.some(e => e.book.isLargePrint)) tags.append(el('span', 'tag', '큰글자책'));
@@ -733,7 +742,7 @@ function renderEntry(entry, groupTitle) {
   if (typeof book.reservationCount === 'number' && book.reservationCount > 0) counts.push(`예약 ${book.reservationCount}명`);
   if (formatOf(entry) === 'physical' && book.localLoanStatus) counts.push(book.localLoanStatus);
   if (counts.length) status.append(el('span', 'status-detail', counts.join(' · ')));
-  const actionLabel = isSam(entry) ? '이용권 확인' : '도서 보기';
+  const actionLabel = isSam(entry) ? '이용권 확인' : provider.isExternalProvider ? '서비스에서 보기' : '도서관에서 보기';
   const action = link(actionLabel, book.detailURL || provider.searchURL, 'book-link', `${name} ${book.title} ${actionLabel}`);
   action.dataset.focusKey = `entry:${entry.key}`;
   row.append(location, status, action);
@@ -792,14 +801,18 @@ function renderSources() {
       actions.append(anchor);
       const accessURL = safeURL(config.loginGuideURL || config.loginURL);
       if (!config.externalProvider && !config.physicalProvider && accessURL.startsWith('https://')) {
-        const label = config.loginGuideURL ? '이용 안내' : config.loginViaHomepage ? '홈에서 로그인' : '로그인';
+        const label = config.subscriptionGuideURL ? '소장형 이용 안내' : config.loginGuideURL ? '이용 안내' : config.loginViaHomepage ? '홈에서 로그인' : '로그인';
         const access = link(label, accessURL, 'source-access', `${config.name} ${label}`);
         access.dataset.focusKey = `access:${config.id}`;
         actions.append(access);
       }
+      if (config.subscriptionGuideURL) {
+        actions.append(link('정회원 로그인', config.loginURL, 'source-access'),
+          link('구독형 이용 안내', config.subscriptionGuideURL, 'source-access'));
+      }
       row.append(actions);
       const issue = result && sourceIssues([result]).length;
-      const status = state.loading && state.retrying.has(config.id) ? '다시 확인 중' : !state.query ? (config.libraryModel === 'mixed' ? '대출형·구독형' : config.libraryModel === 'subscription' ? '구독형' : config.physicalProvider ? '실물 대출' : '대출형')
+      const status = state.loading && state.retrying.has(config.id) ? '다시 확인 중' : !state.query ? (config.subscriptionGuideURL ? '소장형 검색' : config.libraryModel === 'mixed' ? '대출형·구독형' : config.libraryModel === 'subscription' ? '구독형' : config.physicalProvider ? '실물 대출' : '대출형')
         : !result ? state.loading ? '확인 중' : '확인하지 못함'
           : result.lastKnown ? '현재 확인 불가' : !result.ok || !result.searchable ? '연결 오류'
             : result.partialResults ? '일부 확인'

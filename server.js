@@ -24,6 +24,14 @@ const PORT = process.env.PORT || 3199;
 const libraryProviders = [
   { id: "seoul", name: "서울도서관", baseURL: "https://elib.seoul.go.kr/contents/search/content?t=EB&k={searchTerm}", isEucKR: false, loginURL: "https://elib.seoul.go.kr/main", loginViaHomepage: true },
   { id: "eunpyeong-ebook", name: "은평구립도서관", baseURL: "https://epbook.eplib.or.kr/search?keyword={searchTerm}", apiBaseURL: "https://epbook.eplib.or.kr", isEucKR: false, loginURL: "https://epbook.eplib.or.kr/login", loginGuideURL: "https://eplib.or.kr/intro/contents/40001/contents.do" },
+  {
+    id: "seodaemun", name: "서대문구립도서관",
+    baseURL: "https://ebook.sdm.or.kr/elibrary-front/search/searchList.ink?schClst=all&schDvsn=000&schTxt={searchTerm}",
+    loginURL: "https://lib.sdm.or.kr/sdmlib/program/memberLogin.do?returnUrl=aHR0cHM6Ly9saWIuc2RtLm9yLmtyL3NkbWVib29rL2luZGV4LmRv",
+    loginGuideURL: "https://lib.sdm.or.kr/sdmebook/menu/10181/contents/40049/contents.do",
+    subscriptionGuideURL: "https://lib.sdm.or.kr/sdmebook/menu/10180/contents/40048/contents.do",
+    subscriptionDescription: "소장형 전자도서관을 검색합니다. 대출증을 발급받은 정회원은 구립도서관 홈페이지에서 로그인한 뒤 이용하세요. 구독형은 별도 목록이며, 월 10권·15일로 월 예산 소진 시 이용이 제한됩니다."
+  },
   { id: "nanet", name: "국회도서관", baseURL: "https://nanet.dkyobobook.co.kr/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://nanet.dkyobobook.co.kr/member/login.ink", loginGuideURL: "https://nanet.go.kr/eBook/eBookInfo.do", subscriptionListAvailable: true },
   { id: "junggu", name: "중구도서관", baseURL: "https://ebook.junggulib.or.kr/elibrary-front/search/searchList.ink?schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://ebook.junggulib.or.kr/elibrary-front/member/memberLogin.ink" },
   { id: "yongsan", name: "용산도서관", baseURL: "https://ebook.yslibrary.or.kr/elibrary-front/search/searchList.ink?schDvsn=000&orderByKey=&schTxt={searchTerm}", isEucKR: false, loginURL: "https://ebook.yslibrary.or.kr/elibrary-front/member/memberLogin.ink" },
@@ -238,6 +246,14 @@ async function searchProvider(provider, query, { signal: parentSignal } = {}) {
     let result;
     if (provider.id === "seoul") {
       result = await fetchSeoulBooks(provider, query, controller.signal);
+    } else if (provider.id === "seodaemun") {
+      result = await collectProviderSearchPages(async (page, signal) => {
+        const url = new URL(searchURL);
+        url.searchParams.set("pageIndex", page);
+        const response = await fetch(url, { headers: queryHeaders, signal });
+        assertProviderResponse(response);
+        return { response, ...parseSeodaemunPage(await response.text(), url.href, page) };
+      }, controller.signal);
     } else if (provider.id === "millie") {
       result = await fetchMillieBooks(provider, query, controller.signal);
     } else if (["kyobo-sam", "yes24-cremaclub"].includes(provider.id)) {
@@ -523,6 +539,43 @@ async function fetchHtmlBooks(provider, query, signal) {
     return { response, books, totalResults, recordCount,
       hasMore: page * pageSize < totalResults };
   }, signal);
+}
+
+// The public owned catalogue exposes counts. The separate subscription
+// catalogue requires the library's member handoff and isn't searched here.
+export function parseSeodaemunPage(html, url, page = 1) {
+  const $ = load(html);
+  const summary = compactText($(".book_resultTxt p").text());
+  const declared = html.match(/totalCount\s*:\s*["'](\d+)["']/);
+  const totalResults = declared ? Number(declared[1]) : null;
+  const records = $(".book_resultList > li");
+  const empty = /에 대한 검색 결과가 없습니다\.?$/.test(summary);
+  if (totalResults === null || (totalResults === 0 ? !empty || records.length : !records.length)) {
+    throw providerDataError("서대문 소장형 검색 응답을 확인할 수 없습니다.");
+  }
+  const books = [];
+  records.each((_, record) => {
+    const row = $(record);
+    const anchor = row.find(".tit a").first();
+    const title = compactText(anchor.text());
+    const detailURL = resolveDetailURL(anchor.attr("href"), url, anchor.attr("onclick"));
+    if (!title || !detailURL) return;
+    const rawStatusText = compactText(row.find(".use").text());
+    const counts = rawStatusText.match(/대출\s*:\s*(\d+)\s*\/\s*(\d+)/);
+    const loanedCount = counts ? Number(counts[1]) : null;
+    const holdingsCount = counts ? Number(counts[2]) : null;
+    const availableCount = counts ? Math.max(0, holdingsCount - loanedCount) : null;
+    const reservable = row.find('input[value="예약"]:not(:disabled), input[value="예약하기"]:not(:disabled)').length > 0;
+    const reservationCount = pickNumber(rawStatusText, [/예약\s*:\s*(\d+)/]);
+    const decision = decideAvailability({ text: "", availableCount, holdingsCount, reservationCount: null, reservable });
+    // Catalogue bylines combine the author, publisher and date in one li.
+    const author = compactText(row.find(".writer").contents().first().text());
+    books.push({ title, author, detailURL, rawStatusText, loanedCount, holdingsCount, availableCount, reservationCount, decision,
+      coverImageURL: row.find(".img img").attr("src"), storeName: "소장형",
+      contentKind: /오디오/.test(row.find(".small").text()) ? "audiobook" : "ebook" });
+  });
+  if (records.length && !books.length) throw providerDataError("서대문 소장형 도서 정보를 읽을 수 없습니다.");
+  return { books, totalResults, recordCount: records.length, hasMore: page * 20 < totalResults };
 }
 
 function parseBooksFromHtml(html, query, searchURL) {

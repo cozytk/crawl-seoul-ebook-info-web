@@ -57,3 +57,10 @@ test('a selected author survives saved lists, shared links, and duplicate regist
   const raw = searchViewURL('https://example.com/search?author=애덤+그랜트&isbn=9788947503396', { ...view, selection: null });
   assert.equal(readSearchView(raw).selection, undefined);
 });
+
+test('the picker keeps different ISBNs for the same title and author', () => {
+  const editions = [{ title: '데미안', author: '헤르만 헤세', isbn: '9788937460449' },
+    { title: '데미안', author: '헤르만 헤세', isbn: '9788954633612' }];
+  const html = `<input id="targetHidden" value="total"><input name="totalNumber" value="2"><ul id="shopData_list">${editions.map((book,i) => row(book,i)).join('')}</ul>`;
+  assert.deepEqual(parseBookSuggestions(html, '데미안').map(book => book.isbn), editions.map(book => book.isbn));
+});

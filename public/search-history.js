@@ -199,10 +199,15 @@ export function mountSearchHistory(onChange) {
     render();
   }
 
-  document.querySelector('#open-history').addEventListener('click', () => {
+  const openHistory = () => {
     dialog.showModal();
     synchronize({ quiet: true });
-  });
+  };
+  document.querySelector('#open-history').addEventListener('click', openHistory);
+  if (location.hash === '#history') {
+    history.replaceState(history.state, '', location.pathname + location.search);
+    openHistory();
+  }
   dialog.querySelector('#close-history').addEventListener('click', () => dialog.close());
   dialog.querySelector('#history-create').addEventListener('click', () => void connect(newCode(), true));
   dialog.querySelector('#history-copy').addEventListener('click', () => void copy());
@@ -228,6 +233,7 @@ export function mountSearchHistory(onChange) {
   render();
   const invite = new URLSearchParams(location.hash.slice(1)).get('history-sync');
   if (invite !== null) {
+    dialog.querySelector('#history-settings').open = true;
     const url = new URL(location.href);
     url.hash = '';
     history.replaceState(history.state, '', url);

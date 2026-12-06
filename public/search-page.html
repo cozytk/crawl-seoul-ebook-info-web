@@ -2,10 +2,13 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="description" content="서울 전자도서관, 밀리의서재, 교보 SAM 프리미엄·무제한, YES24 크레마클럽, 은평구 실물도서를 한 번에 검색하세요." />
     <meta name="theme-color" content="#ffffff" />
     <title>서울의 서재 — 읽고 싶은 책, 가까운 곳에서</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/home-180.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <link rel="icon" href="/imprint.svg?v=2" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/reading-desk.css" />
@@ -33,7 +36,7 @@
         <div class="catalog-opening"><div class="opening-copy"><div class="search-heading">
 
           <h1 id="page-title">책 검색</h1>
-          <p class="search-description">대출할 수 있는 곳과 독자 평점을 찾아보세요.</p>
+          <p class="search-description">제목을 찾아 도서관별 대출 상태를 비교하세요.</p>
         </div>
         <form id="search-form" class="search-form" role="search">
           <label for="q" class="sr-only">책 제목 또는 키워드</label>
@@ -63,8 +66,8 @@
           <span>검색처 안내</span><span id="source-count" class="count-badge">—</span>
         </button></div>
         <div class="coverage-list">
+          <div class="coverage-row"><span class="scope-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 17h4M9 7h6m-6 3h6"/></svg></span><div><h3>서울 전자도서관 <span id="library-count">15곳</span></h3><p>서대문구립도서관 소장형 등 도서관별 대출·구독 상태</p></div><span class="coverage-type">전자책</span></div>
           <div class="coverage-row"><span class="scope-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m12 3 2.7 5.8 6.3.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.7l6.3-.9Z"/></svg></span><div><h3>독자 평점 <span>8곳</span></h3><p>교보문고 · YES24 · 알라딘 · 사락 · 왓챠피디아 · Goodreads · Amazon · LibraryThing</p></div></div>
-          <div class="coverage-row"><span class="scope-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 17h4M9 7h6m-6 3h6"/></svg></span><div><h3>서울 전자도서관 <span id="library-count">14곳</span></h3><p>도서관 회원이라면 전자책 대출·구독 열람</p></div><span class="coverage-type">전자책</span></div>
           <div class="coverage-row"><span class="scope-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M3 5h6c2 0 3 1 3 3v13c0-2-1-3-3-3H3V5Zm18 0h-6c-2 0-3 1-3 3v13c0-2 1-3 3-3h6V5Z"/></svg></span><div><h3>은평구 공공도서관</h3><p>가까운 도서관의 소장 위치와 대출·예약 상태</p></div><span class="coverage-type">실물도서</span></div>
           <div class="coverage-row"><span class="scope-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 14v-3a7 7 0 0 1 14 0v3M5 12H3v7h4v-7H5Zm14 0h2v7h-4v-7h2Z"/></svg></span><div><h3>구독 서비스 <span id="subscription-count">3곳</span></h3><p>밀리의서재 · 교보 SAM 프리미엄/무제한 · YES24 크레마클럽</p></div><span class="coverage-type">구독 대상 확인</span></div>
         </div>
@@ -77,7 +80,7 @@
           <button id="save-search-title" class="button button-primary" type="button">책장에 담기</button>
         </header>
         <p id="save-search-feedback" class="save-search-feedback" role="status" hidden></p>
-        <nav class="detail-nav" aria-label="이 책의 정보"><a href="#availability-start">이용 방법</a><a href="#reader-ratings">사이트별 평점</a><a href="#results-title">전체 소장처</a><a href="#q" aria-label="검색창으로 이동"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20V4m-6 6 6-6 6 6"/></svg></a></nav>
+        <nav class="detail-nav" aria-label="이 책의 정보"><a href="#availability-start">이용 방법</a><a href="#results-title">전체 소장처</a><a href="#reader-ratings">사이트별 평점</a><a href="#q" aria-label="검색창으로 이동"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20V4m-6 6 6-6 6 6"/></svg></a></nav>
         <div id="availability-start">
         <div class="route-options">
           <section id="recommendation" class="recommendation" aria-label="추천 이용 경로" hidden></section>
@@ -86,16 +89,12 @@
         <div class="search-status">
           <div class="status-copy"><span id="status-dot" class="status-dot" aria-hidden="true"></span><p id="progress-label"></p><button id="cancel-search" class="text-button" type="button" hidden>검색 중지</button></div>
           <div class="search-actions"><button id="refresh-search" class="text-button" type="button">새로 확인</button><button id="coverage-status" class="text-button" data-open-sources type="button">검색처 상태 보기 <span aria-hidden="true">↗</span></button></div>
-          <div id="search-progressbar" class="progress-track" role="progressbar" aria-label="검색처 확인 진행률" aria-valuemin="0" aria-valuemax="16" aria-valuenow="0"><span id="search-progress"></span></div>
+          <div id="search-progressbar" class="progress-track" role="progressbar" aria-label="검색처 확인 진행률" aria-valuemin="0" aria-valuemax="19" aria-valuenow="0"><span id="search-progress"></span></div>
         </div>
         <p id="cache-note" class="cache-note" hidden></p>
         <p id="identity-note" class="cache-note" hidden></p>
         <div id="search-warning" class="search-warning" hidden></div>
         </div>
-        <section id="reader-ratings" class="reader-ratings" aria-labelledby="ratings-heading">
-          <div class="ratings-heading"><div><h2 id="ratings-heading">사이트별 평점</h2><p id="rating-status" role="status"></p></div><button id="rating-retry" class="text-button" type="button" hidden>평점 새로 확인</button></div>
-          <div class="rating-ledger"><ul id="rating-grid" class="rating-grid"></ul><button id="rating-missing" type="button" aria-controls="rating-grid" aria-expanded="false" class="text-button" hidden></button></div>
-        </section>
         <div class="results-heading"><div><h2 id="results-title" tabindex="-1">검색 결과</h2><p id="result-meta"></p></div><div class="results-actions"><a id="sam-jump" class="text-button" href="#sam-results-title" hidden>교보 SAM 보기</a><button id="share-search" class="text-button" type="button" aria-label="검색 공유 · 검색어와 필터가 담긴 링크 복사">검색 공유</button><label class="sort-label"><span class="sr-only">결과 정렬</span><select id="sort-order"><option value="relevance">관련도순</option><option value="available">이용 가능순</option></select></label></div></div>
 
         <div id="share-fallback" class="share-fallback" hidden><label for="share-url">검색 링크를 선택해 복사하세요.</label><input id="share-url" type="url" readonly /><button id="close-share" class="text-button" type="button">닫기</button></div>
@@ -122,6 +121,10 @@
           <button id="sam-load-more" class="button load-more" type="button" hidden></button>
         </section>
         <p id="result-note" class="result-note" hidden>같은 제목이라도 저자와 판본이 다를 수 있습니다. 상세 도서 정보와 최신 대출·구독 상태는 각 서비스에서 확인해 주세요.</p>
+        <section id="reader-ratings" class="reader-ratings" aria-labelledby="ratings-heading">
+          <div class="ratings-heading"><div><h2 id="ratings-heading">사이트별 평점</h2><p id="rating-status" role="status"></p></div><button id="rating-retry" class="text-button" type="button" hidden>평점 새로 확인</button></div>
+          <div class="rating-ledger"><ul id="rating-grid" class="rating-grid"></ul><button id="rating-missing" type="button" aria-controls="rating-grid" aria-expanded="false" class="text-button" hidden></button></div>
+        </section>
       </section>
       <p id="announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     </main>
@@ -135,10 +138,13 @@
     </dialog>
     <dialog id="history-dialog" class="sources-dialog history-dialog" aria-labelledby="history-title">
       <div class="dialog-header"><h2 id="history-title">검색 기록</h2><button id="close-history" class="button button-quiet" type="button" autofocus>닫기</button></div>
-      <section class="history-settings" aria-labelledby="history-sync-title">
-        <h3 id="history-sync-title">기기 연결</h3>
+      <div class="history-list-heading"><h3>최근 검색</h3><button id="history-clear-all" class="text-button" type="button">기록 지우기</button></div>
+      <p id="history-empty">아직 검색 기록이 없어요.</p>
+      <ul id="history-items"></ul>
+      <details class="history-settings" id="history-settings">
+        <summary>기기 연결 · 동기화</summary>
         <div id="history-setup">
-          <p>첫 기기에서 연결 코드를 만들고, 다른 브라우저나 홈 화면 앱에서 한 번 붙여넣으세요.</p>
+          <p>검색 기록을 함께 보려면 다른 기기에 연결 코드를 입력하세요. 조회한 평점은 각 기기에 저장돼요.</p>
           <button id="history-create" class="button button-primary" type="button" data-connect-control>연결 코드 만들기</button>
           <form id="history-connect" class="history-connect">
             <label for="history-code">이미 받은 연결 코드</label>
@@ -159,10 +165,7 @@
           <button id="history-disconnect" class="text-button" type="button">이 기기 연결 해제</button>
         </div>
         <p id="history-status" role="status"></p>
-      </section>
-      <div class="history-list-heading"><h3>최근 검색</h3><button id="history-clear-all" class="text-button" type="button">기록 지우기</button></div>
-      <p id="history-empty">아직 검색 기록이 없어요.</p>
-      <ul id="history-items"></ul>
+      </details>
     </dialog>
     <script type="module" src="/app.js"></script>
   </body>

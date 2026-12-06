@@ -250,7 +250,10 @@ class AmazonCrawler(BaseHttpCrawler):
 
         https://www.amazon.com/s?k={keyword}&i=stripbooks-intl-ship 형식으로 검색.
         """
-        encoded = urllib.parse.quote(keyword)
+        author = self._expected_author
+        if isinstance(author, (tuple, list)):
+            author = author[0] if author else None
+        encoded = urllib.parse.quote(" ".join(filter(None, [keyword, author])))
         search_url = f"https://www.amazon.com/s?k={encoded}&i=stripbooks&language=en_US"
 
         try:
@@ -279,7 +282,7 @@ class AmazonCrawler(BaseHttpCrawler):
             if not title_match or not author_ok:
                 return (0,0,0,0)
             score,voters,written,display=self._card_rating(row,row.get('data-asin',''))
-            return (1,score is not None,voters or written or display or 0,title_match)
+            return (1,score is not None,voters if voters is not None else -1,title_match)
         candidates.sort(key=rank_card,reverse=True)
         for result in candidates:
             asin = result.get("data-asin", "")

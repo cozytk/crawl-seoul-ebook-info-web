@@ -106,6 +106,10 @@ try {
       await page.locator('#refresh-search').click();
       await expect(page.locator('#refresh-search')).toBeEnabled();
       await expect(page.locator("#search-warning")).toBeVisible();
+      if (width === 375) {
+        await page.locator('#search-warning').scrollIntoViewIfNeeded();
+        await page.screenshot({path:'test-results/partial-error.png'});
+      }
       await page.locator('#format-filters [data-format="physical"]').click();
       await expect(page.locator("#book-results")).toContainText("이 조건의 검색처를 확인하지 못했어요");
       await page.locator("#coverage-status").click();
@@ -128,6 +132,10 @@ try {
       await expect(page.locator('#refresh-search')).toBeEnabled();
       await expect(page.locator("#search-warning")).toBeHidden();
       await expect(page.locator("#book-results")).toContainText("이 검색어로 찾은 책이 없어요");
+      if (width === 375) {
+        await page.locator('#book-results').scrollIntoViewIfNeeded();
+        await page.screenshot({path:'test-results/zero.png'});
+      }
       const previousRequests = requests.length;
       await page.goto(`${baseURL}/?q=${'a'.repeat(81)}`);
       await expect(page.locator('#query-error')).toBeVisible();

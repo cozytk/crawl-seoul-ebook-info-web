@@ -1,7 +1,7 @@
 import { bookIdentity } from './book-identity.js';
 
 const sites = { kyobo: '교보문고', yes24: 'YES24', aladin: '알라딘', sarak: '사락', watcha: '왓챠피디아', goodreads: 'Goodreads', amazon: 'Amazon', librarything: 'LibraryThing' };
-const messages = { not_found: '일치하는 책 없음', identity_mismatch: '판본 확인 필요', unavailable: '책 정보 확인 필요', blocked: '조회 제한', timeout: '응답 지연', network_error: '연결 실패', parse_error: '평점 확인 필요' };
+const messages = { not_found: '일치하는 책 없음', identity_mismatch: '판본 확인 필요', edition_required: 'ISBN이 있는 판본 선택 필요', unavailable: '판본·원서 정보 미확인', blocked: '조회 제한', timeout: '응답 지연', network_error: '연결 실패', parse_error: '평점 정보 확인 실패', unrated: '아직 평가 없음', not_provided: '점수 미제공' };
 const storage = 'seoul-library:ratings:v1';
 let controller;
 function node(tag, text, style) {
@@ -13,38 +13,33 @@ function node(tag, text, style) {
 function cache() {
   try { return JSON.parse(localStorage.getItem(storage)) || {}; } catch { return {}; }
 }
-function save(key, data) {
+function save(key, data, title, author) {
   const all = cache();
   const entries = Object.entries(all).filter(([k]) => k !== key).slice(-49);
-  entries.push([key, { data, time: Date.now() }]);
+  entries.push([key, { data, title, author, version: 2, time: Date.now() }]);
   try { localStorage.setItem(storage, JSON.stringify(Object.fromEntries(entries))); } catch { /* Optional cache */ }
 }
-export async function showRatings(query, book, force = false) {
-  controller?.abort();
-  const current = controller = new AbortController();
-  const key = book?.isbn || query;
-  const grid = document.getElementById('rating-grid');
-  const status = document.getElementById('rating-status');
-  const retry = document.getElementById('rating-retry');
-  const missing = document.getElementById('rating-missing');
-  missing.hidden = true;
-  const saved = cache()[key];
-  const paint = data => {
-    const rows = data.ratings.filter(row => !book || book.isbn || bookIdentity(book, { title: row.book_title, author: row.author, isbn: row.isbn }) === 'match');
-    const values = Object.entries(sites).map(([id, name]) => {
+function ratingRows(query, rows, data, legacy = false) {
+  return Object.entries(sites).map(([id, name]) => {
       const row = rows.find(value => value.platform === id);
       const rated = Number.isFinite(row?.rating);
       const box = node('li', '', rated ? 'rating-card rated' : 'rating-card');
       const label = node('strong', name);
       box.append(label);
       if (rated) {
-        const score = node('span', row.rating.toLocaleString('ko-KR', { maximumFractionDigits: 2 }), 'rating-score');
+        const score = node('span', row.rating.toLocaleString('ko-KR', { maximumFractionDigits: 3 }), 'rating-score');
         score.append(node('small', ' / ' + row.rating_scale));
         box.append(score);
-        const count = Number.isInteger(row.rating_count) ? '평가 ' + row.rating_count.toLocaleString('ko-KR') + '개'
-          : Number.isInteger(row.text_review_count) ? '리뷰 ' + row.text_review_count.toLocaleString('ko-KR') + '개' : '';
-        if (count) box.append(node('span', count, 'rating-count'));
-        if (row.edition_note) box.append(node('small', row.edition_note, 'rating-count'));
+        const counts = [['평가', row.rating_count], ['리뷰', row.text_review_count], ['짧은평', row.short_review_count]]
+          .filter(([, count]) => Number.isInteger(count))
+          .map(([label, count]) => label + ' ' + count.toLocaleString('ko-KR') + '개');
+        if (!Number.isInteger(row.rating_count)) counts.unshift('평가 수 미제공');
+        if (counts.length === 1 && !Number.isInteger(row.rating_count) && row.review_count > 0)
+          counts.push('원문 집계 ' + row.review_count.toLocaleString('ko-KR') + '개 (유형 미표기)');
+        box.append(node('span', counts.join(' · '), 'rating-count'));
+        const note = legacy ? '이전 조회 · 집계 범위 미검증' : row.edition_note;
+        if (note) box.append(node('small', note, 'rating-count'));
+        if (row.previous) box.append(node('small', '최근 확인 실패 · 이전에 조회한 평점', 'rating-count'));
       } else {
         const state = data.statuses?.[id];
         box.append(node('span', messages[state] || (row ? '평점 미등록' : '평점 확인 필요'), 'rating-count'));
@@ -57,6 +52,21 @@ export async function showRatings(query, book, force = false) {
       }
       return box;
     });
+}
+
+export async function showRatings(query, book, force = false) {
+  controller?.abort();
+  const current = controller = new AbortController();
+  const key = book?.isbn || (book?.author ? JSON.stringify([query, book.author]) : query);
+  const grid = document.getElementById('rating-grid');
+  const status = document.getElementById('rating-status');
+  const retry = document.getElementById('rating-retry');
+  const missing = document.getElementById('rating-missing');
+  missing.hidden = true;
+  const saved = cache()[key];
+  const paint = (data, legacy = false) => {
+    const rows = data.ratings.filter(row => !book || book.isbn || (!legacy && ['work', 'original_product'].includes(row.comparison_scope)) || bookIdentity(book, { title: row.book_title, author: row.author, isbn: row.isbn }) === 'match');
+    const values = ratingRows(query, rows, data, legacy);
     const rated = values.filter(value => value.classList.contains('rated'));
     const other = values.filter(value => !value.classList.contains('rated'));
     grid.replaceChildren(...rated, ...other);
@@ -72,22 +82,68 @@ export async function showRatings(query, book, force = false) {
   };
   retry.onclick = () => showRatings(query, book, true);
   retry.hidden = true;
-  if (saved) paint(saved.data);
+  if (saved) paint(saved.data, saved.version !== 2);
   else { grid.replaceChildren(); status.textContent = '사이트별 평점을 확인하고 있어요…'; }
-  if (!force && saved && Date.now() - saved.time < (saved.data.ratings.length ? 86400000 : 600000)) {
+  if (!force && saved?.version === 2 && Date.now() - saved.time < (saved.data.ratings.length ? 86400000 : 600000)) {
     retry.hidden = false;
     return;
   }
   try {
-    const response = await fetch('/api/ratings?' + new URLSearchParams({ q: key, ...(force && { fresh: String(Date.now()) }) }), {
+    const response = await fetch('/api/ratings?' + new URLSearchParams({ q: book?.isbn || query, ...(book?.author && !book.isbn && { author: book.author }), v: '2', ...(force && { fresh: String(Date.now()) }) }), {
       signal: AbortSignal.any([current.signal, AbortSignal.timeout(60000)])
     });
     if (!response.ok) throw Error();
     const data = await response.json();
     if (!Array.isArray(data.ratings) || current !== controller) return;
-    save(key, data);
+    const previous = saved?.version === 2 ? saved.data : null;
+    const transient = new Set(['network_error', 'blocked', 'timeout', 'parse_error']);
+    if (previous) {
+      // Preserve a known score and its original timestamp on a transient miss.
+      for (const old of previous.ratings) {
+        if (!Number.isFinite(old.rating) || !transient.has(data.statuses?.[old.platform])) continue;
+        if (data.ratings.some(row => row.platform === old.platform && Number.isFinite(row.rating))) continue;
+        data.ratings = data.ratings.filter(row => row.platform !== old.platform);
+        data.ratings.push({ ...old, previous: true });
+      }
+    }
+    save(key, data, query, book?.author);
     paint(data);
   } catch {
     if (!current.signal.aborted) status.textContent = saved ? '평점을 갱신하지 못해 저장된 결과를 표시해요.' : '평점 사이트에 연결하지 못했어요.';
   } finally { if (current === controller) retry.hidden = false; }
+}
+
+// Read-only on the shelf. Returning from a detail page, including via bfcache,
+// never schedules a rating crawl or a history-sync write.
+export function mountSavedRatings(panel) {
+  const list = panel.querySelector('.saved-rating-books');
+  let signature;
+  function update() {
+    const items = Object.entries(cache()).filter(([, item]) => Array.isArray(item?.data?.ratings))
+      .sort((a, b) => b[1].time - a[1].time);
+    const next = JSON.stringify(items.map(([key, item]) => [key, item.time]));
+    if (next === signature) return;
+    signature = next;
+    panel.hidden = !items.length;
+    panel.querySelector('summary span').textContent = items.length + '권';
+    list.replaceChildren();
+    for (const [key, item] of items) {
+      const domestic = item.data.ratings.find(row => !['goodreads','amazon','librarything'].includes(row.platform) && row.book_title);
+      const title = item.title || domestic?.book_title || key;
+      const record = document.createElement('details');
+      record.append(node('summary', [title, item.author].filter(Boolean).join(' · ')));
+      record.addEventListener('toggle', () => {
+        if (!record.open || record.querySelector('ul')) return;
+        const stamp = new Date(item.time).toLocaleDateString('ko-KR');
+        record.append(node('p', [stamp + ' 조회', /^\d{10,13}$/.test(key) && 'ISBN ' + key, '이 기기에 저장'].filter(Boolean).join(' · '), 'book-stamp'));
+        const rows = document.createElement('ul');
+        rows.append(...ratingRows(title, item.data.ratings, item.data, item.version !== 2));
+        record.append(rows);
+      });
+      list.append(record);
+    }
+  }
+  window.addEventListener('pageshow', update);
+  window.addEventListener('storage', event => { if (event.key === storage || event.key === null) update(); });
+  update();
 }

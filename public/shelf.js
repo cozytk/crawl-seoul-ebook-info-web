@@ -1,3 +1,4 @@
+import { mountSavedRatings } from './ratings.js';
 import { bookURL, coverURL, displayAuthor, displayBooks, jacket } from './book-display.js';
 import { syncWatch, pruneWatches, newerSnapshot, watchState, WATCH_POLL_MS } from './shelf-watch.js';
 import { classifyTitle, isReadingActive, loadShelf, needsDailyCheck, readingStatus, READING_STATES, registerTitles,
@@ -311,7 +312,7 @@ async function lookup(book, fresh) {
 }
 
 const routeActions = {
-  read: '읽으러 가기', visit: '소장처 보기', mutual: '상호대차 확인', reserve: '예약 확인', sam: 'SAM 이용권 확인'
+  read: '공식 사이트에서 보기', visit: '소장처 보기', mutual: '상호대차 확인', reserve: '예약 확인', sam: 'SAM 이용권 확인'
 };
 
 function describe(result) {
@@ -448,9 +449,9 @@ function renderBook(book, showPaid) {
       }
     } catch { /* Full search is still available below. */ }
   }
-  const search = textLink('평점·이용 방법', bookURL(book, sourceBook));
+  const search = textLink('소장처 비교', bookURL(book, sourceBook));
   const name = author ? `${title} · ${author}` : title;
-  search.setAttribute('aria-label', `${name} 평점·이용 방법`);
+  search.setAttribute('aria-label', `${name} 소장처 비교`);
   links.append(search);
   if (checksAvailability && canManage && (result?.incomplete || result?.refreshFailed) && !waiting) {
     const retry = element('button', 'text-button', '다시 확인');
@@ -480,6 +481,18 @@ function render() {
     const result = results.get(shelfBookKey(item));
     return result?.entry?.book || result?.paid?.book;
   });
+  const gallery = $('#book-exhibit');
+  const covers = $('.recent-covers');
+  if (covers.dataset.books !== gallery.dataset.books) {
+    covers.dataset.books = gallery.dataset.books;
+    covers.replaceChildren(...Array.from(gallery.querySelectorAll('.display-cover img')).slice(0, 3).map(img => {
+      const cover = document.createElement('img');
+      cover.alt = '';
+      cover.src = img.src;
+      cover.onerror = () => cover.remove();
+      return cover;
+    }));
+  }
   const counts = { all: filtered.length, available: filtered.filter(book => readingStatus(book) === 'borrowed').length, waiting: 0, sam: 0 };
   for (const book of activeSelection) {
     const result = results.get(shelfBookKey(book));
@@ -587,3 +600,5 @@ reconcileWatches();
 document.addEventListener('visibilitychange', reconcileWatches);
 window.addEventListener('online', reconcileWatches);
 setInterval(reconcileWatches, WATCH_POLL_MS);
+
+mountSavedRatings(document.getElementById('saved-ratings'));

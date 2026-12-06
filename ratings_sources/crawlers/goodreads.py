@@ -144,15 +144,21 @@ class GoodreadsCrawler(BaseHttpCrawler):
         # one response, so a work query need not request a blocked detail page.
         # It does not prove an explicit ISBN or expose written review counts.
         if self._expected_author and not is_isbn(self._original_query or keyword):
-            try:
-                autocomplete = f'{self.base_url}/book/auto_complete?format=json&q={urllib.parse.quote(keyword)}'
-                payload, _ = self._fetch_with_redirect(autocomplete)
-                found = self._autocomplete_aggregate(payload, keyword)
-                if found:
-                    return found
-            except Exception as error:
-                if transport:
-                    transport.diagnostics.setdefault(self.name,{})['autocomplete_error']=type(error).__name__
+            author = self._expected_author
+            author = author[0] if isinstance(author, (tuple, list)) else author
+            rows = []
+            for term in dict.fromkeys([keyword, f"{keyword} {author}"]):
+                url = f"{self.base_url}/book/auto_complete?format=json&q={urllib.parse.quote(term)}"
+                try:
+                    payload, _ = self._fetch_with_redirect(url)
+                    matches = json.loads(payload)
+                    if isinstance(matches, list):
+                        rows.extend(matches)
+                except Exception:
+                    continue
+            found = self._autocomplete_aggregate(json.dumps(rows), keyword)
+            if found:
+                return found
 
         encoded_title = urllib.parse.quote(keyword)
         search_url = f"https://www.goodreads.com/search?q={encoded_title}&tab=books&filter=title"

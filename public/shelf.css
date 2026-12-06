@@ -209,3 +209,42 @@ html:has(#shelf-change:not([hidden])) { scroll-padding-top: 145px; }
   .shelf-results-heading { position: static; }
   html:has(.shelf-shell) { scroll-padding-top: 0; }
 }
+
+.shelf-lane-heading { align-items: baseline; }
+.shelf-book h4 { word-break: keep-all; overflow-wrap: anywhere; }
+.shelf-cover { box-shadow: 1px 3px 7px #1a352720; }
+.shelf-intro h1 { color: var(--binding); }
+.shelf-book-links a[data-action="search"], .book-title-link { text-underline-offset: 4px; }
+.saved-ratings { margin-block: 22px; padding-block: 4px; border-block: 1px solid var(--line); }
+.saved-ratings summary { display: flex; align-items: center; gap: 8px; min-height: 48px; color: var(--binding); font-weight: 650; cursor: pointer; }
+.saved-ratings summary::after { content: '+'; margin-left: auto; }
+.saved-ratings[open] > summary::after, .saved-ratings details[open] > summary::after { content: '−'; }
+.saved-ratings details { padding: 0 12px; border-top: 1px solid var(--line); }
+.saved-ratings ul { margin: 0 0 12px; padding: 0; list-style: none; }
+.saved-ratings .rating-card a { min-height: 44px; }
+@media (max-width: 760px) {
+  .shelf-results-heading { padding-block: 12px; }
+  .shelf-lane-heading { padding-block: 10px; }
+  .shelf-book { row-gap: 4px; }
+  .shelf-filters button[aria-pressed="true"] { color: var(--accent-dark); }
+}
+
+.shelf-lane-heading { align-items: center; }
+.shelf-lane-heading::before { width: 7px; height: 13px; }
+.shelf-book .book-stamp { font-variant-numeric: tabular-nums; }
+@media (min-width: 371px) and (max-width: 760px) {
+  .shelf-book { grid-template-columns: 68px minmax(0,1fr); column-gap: 16px; }
+  .shelf-cover-link { grid-row: 1 / 3; align-self: start; }
+  .shelf-cover { width: 68px; }
+  .shelf-book-actions { grid-column: 2; }
+  .shelf-book-info { align-self: start; }
+  .shelf-status-trigger { border-color: transparent; padding-inline: 4px; }
+}
+
+.shelf-title-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.recent-covers { display: inline-flex; align-items: center; padding-inline-start: 5px; }
+.recent-covers img { width: 22px; height: 33px; object-fit: contain; margin-left: -5px; }
+@media (max-width: 760px) {
+  .shelf-title-line #recent-toggle { float: none; font-size: 13px; gap: 6px; }
+  .saved-ratings { margin-block: 4px 12px; border-top: 0; }
+}

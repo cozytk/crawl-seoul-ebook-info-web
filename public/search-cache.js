@@ -73,7 +73,12 @@ export async function readSearchCache(query, requireBookMetadata = false) {
     if (!db) return null;
     const request = db.transaction('results').objectStore('results').get(normalizeQuery(query));
     return await new Promise(resolve => {
-      request.onsuccess = () => resolve((!requireBookMetadata || request.result?.hasBookMetadata) ? request.result || null : null);
+      request.onsuccess = () => {
+        const cached = request.result;
+        // Refresh pre-Seodaemun snapshots when an installed app reopens.
+        const current = cached?.catalogVersion === 2 || cached?.libraryResults?.some(provider => provider.providerId === 'seodaemun');
+        resolve(current && (!requireBookMetadata || cached.hasBookMetadata) ? cached : null);
+      };
       request.onerror = () => resolve(null);
     });
   } catch {
@@ -92,7 +97,7 @@ export async function writeSearchCache(query, { libraryResults, searchedAt }) {
     const previous = results.get(key);
     previous.onsuccess = () => {
       if (previous.result?.searchedAt > searchedAt) return;
-      results.put({ key, libraryResults, searchedAt, hasBookMetadata: true });
+      results.put({ key, catalogVersion: 2, libraryResults, searchedAt, hasBookMetadata: true });
       let retained = 0;
       const request = results.index('searchedAt').openCursor(null, 'prev');
       request.onsuccess = () => {

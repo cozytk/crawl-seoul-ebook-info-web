@@ -24,9 +24,9 @@ const result = title => ({
 });
 mkdirSync('test-results', { recursive: true });
 for (const engine of [chromium, webkit]) {
-  const browser = await engine.launch();
+  const browser = await engine.launch(engine === chromium && process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
   try {
-    for (const [width, height] of [[402,681], [320,568], [402,874], [768,1024], [1440,900]]) {
+    for (const [width, height] of [[402,681], [320,568], [390,844], [402,874], [768,1024], [1440,900]]) {
       const mobile = width <= 760;
       const context = await browser.newContext({ baseURL, viewport: { width, height }, hasTouch: mobile, isMobile: mobile, reducedMotion: 'reduce' });
       const page = await context.newPage();
@@ -47,6 +47,7 @@ for (const engine of [chromium, webkit]) {
         assert.deepEqual(violations.map(v => [v.id, v.nodes.slice(0,3).map(n => n.target)]), [], name);
       };
       // Exercise a timer firing just before the wall-clock retry deadline.
+      let ratingRequests = 0;
       let throttle = width === 402 && height === 681;
       if (throttle) await page.addInitScript(() => {
         const schedule = window.setTimeout.bind(window);
@@ -68,7 +69,7 @@ for (const engine of [chromium, webkit]) {
             }
             return json(result(title));
           case '/api/search/stream': return route.fulfill({ contentType: 'text/event-stream', body: 'event: done\ndata: ' + JSON.stringify(result(title)) + '\n\n' });
-          case '/api/ratings': return json({ ratings: [{ platform: 'kyobo', book_title: title, author: edition.author, rating: 9, scale: 10 }] });
+          case '/api/ratings': ratingRequests++; return json({ ratings: [{ platform: 'kyobo', book_title: title, author: edition.author, rating: 9, rating_scale: 10 }] });
           default: return json({});
         }
       });
@@ -129,10 +130,19 @@ for (const engine of [chromium, webkit]) {
       await press('#open-history');
       await expect($('#history-items')).toContainText(edition.title);
       await audit('history');
+      await press('#history-settings > summary');
+      await expect($('#history-create')).toBeVisible();
+      await audit('sync');
       await press('#close-history');
+      const beforeHome = ratingRequests;
       await press('.header-actions a[href="/"]');
       await expect($('.shelf-book:visible').filter({hasText: edition.title})).toHaveCount(1);
       await expect($('#reading-filter :checked')).toHaveCount(1);
+      await press('#saved-ratings > summary');
+      await press('#saved-ratings details summary');
+      await expect($('#saved-ratings .rated')).toContainText('9 / 10');
+      assert.equal(ratingRequests, beforeHome, '홈에서 평점을 재조회함');
+      await press('#saved-ratings > summary');
       if (width === 402 && height === 681) {
         await press('#reading-trigger');
         await press('#select-all');
