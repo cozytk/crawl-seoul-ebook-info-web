@@ -1,7 +1,7 @@
 import { bookIdentity } from './book-identity.js';
 
 const sites = { kyobo: '교보문고', yes24: 'YES24', aladin: '알라딘', sarak: '사락', watcha: '왓챠피디아', goodreads: 'Goodreads', amazon: 'Amazon', librarything: 'LibraryThing' };
-const messages = { not_found: '일치하는 책 없음', identity_mismatch: '판본 확인 필요', edition_required: 'ISBN이 있는 판본 선택 필요', unavailable: '판본·원서 정보 미확인', blocked: '조회 제한', timeout: '응답 지연', network_error: '연결 실패', parse_error: '평점 정보 확인 실패', unrated: '아직 평가 없음', not_provided: '점수 미제공' };
+const messages = { pending: '확인 중…', not_found: '일치하는 책 없음', identity_mismatch: '판본 확인 필요', edition_required: 'ISBN이 있는 판본 선택 필요', unavailable: '판본·원서 정보 미확인', blocked: '조회 제한', timeout: '응답 지연', network_error: '연결 실패', parse_error: '평점 정보 확인 실패', unrated: '아직 평가 없음', not_provided: '점수 미제공' };
 const foreignSites = new Set(['goodreads', 'amazon', 'librarything']);
 const storage = 'seoul-library:ratings:v1';
 let controller;
@@ -44,7 +44,7 @@ function ratingRows(query, rows, data, legacy, isbn) {
         if (row.previous) box.append(node('small', '최근 확인 실패 · 이전에 조회한 평점', 'rating-count'));
       } else {
         const state = data.statuses?.[id];
-        box.append(node('span', messages[state] || (row ? '평점 미등록' : '평점 확인 필요'), 'rating-count'));
+        box.append(node('span', messages[state || (data.pending && 'pending')] || (row ? '평점 미등록' : '평점 확인 필요'), 'rating-count'));
       }
       if (row?.url && /^https?:\/\//.test(row.url)) {
         const link = node('a', name, 'rating-source');
@@ -73,6 +73,37 @@ function fillLedger(list, values, isbn, legacy) {
   return () => { for (const {group, items} of groups) group.hidden = items.every(item => item.hidden); };
 }
 
+export async function readRatingResponse(response, onProgress) {
+  if (!response.headers.get('content-type')?.includes('application/x-ndjson')) return response.json();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const rows = new Map();
+  const statuses = {};
+  let buffer = '';
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      buffer += decoder.decode(value,{stream:!done});
+      let end;
+      let changed = false;
+      while ((end = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0,end);
+        buffer = buffer.slice(end+1);
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.done) return event.done;
+        if (event.error) throw Error(event.error);
+        if (!Object.hasOwn(sites,event.platform)) continue;
+        statuses[event.platform] = event.status;
+        if (event.row) rows.set(event.platform,event.row);
+        changed = true;
+      }
+      if (changed) onProgress({ratings:[...rows.values()], statuses:{...statuses}, pending:true});
+      if (done) throw Error('평점 연결이 중간에 끊겼어요.');
+    }
+  } finally { reader.releaseLock(); }
+}
+
 export async function showRatings(query, book, force = false) {
   controller?.abort();
   const current = controller = new AbortController();
@@ -83,40 +114,52 @@ export async function showRatings(query, book, force = false) {
   const missing = document.getElementById('rating-missing');
   missing.hidden = true;
   const saved = cache()[key];
+  let expandedMissing = false;
+  let partial;
   const paint = (data, legacy = false) => {
     const rows = data.ratings.filter(row => !book || book.isbn || (!legacy && ['work', 'original_product'].includes(row.comparison_scope)) || bookIdentity(book, { title: row.book_title, author: row.author, isbn: row.isbn }) === 'match');
     const values = ratingRows(query, rows, data, legacy, book?.isbn);
     const rated = values.filter(value => value.classList.contains('rated'));
     const other = values.filter(value => !value.classList.contains('rated'));
     const updateGroups = fillLedger(grid, values, book?.isbn, legacy);
-    missing.hidden = !rated.length || !other.length;
+    missing.hidden = data.pending || !rated.length || !other.length;
     const toggleMissing = expanded => {
       for (const value of other) value.hidden = !expanded;
       updateGroups();
       missing.setAttribute('aria-expanded', String(expanded));
       missing.textContent = expanded ? '미확인 사이트 접기' : `평점 미확인 ${other.length}곳 보기`;
     };
-    toggleMissing(!rated.length);
-    missing.onclick = () => toggleMissing(missing.getAttribute('aria-expanded') !== 'true');
-    status.textContent = '8곳 중 ' + rows.filter(row => Number.isFinite(row.rating)).length + '곳에서 평점 확인';
+    toggleMissing(expandedMissing || (!data.pending && !rated.length));
+    missing.onclick = () => {
+      expandedMissing = missing.getAttribute('aria-expanded') !== 'true';
+      toggleMissing(expandedMissing);
+    };
+    status.textContent = '8곳 중 ' + rows.filter(row => Number.isFinite(row.rating)).length + '곳에서 평점 확인' + (data.pending ? ' · 나머지 확인 중…' : '');
   };
   retry.onclick = () => showRatings(query, book, true);
   retry.hidden = true;
   if (saved) paint(saved.data, saved.version !== 2);
   else { grid.replaceChildren(); status.textContent = '사이트별 평점을 확인하고 있어요…'; }
-  if (!force && saved?.version === 2 && Date.now() - saved.time < (saved.data.ratings.length ? 86400000 : 600000)) {
+  const transient = new Set(['network_error', 'blocked', 'timeout', 'parse_error']);
+  const retrySoon = !saved?.data.ratings.some(row => Number.isFinite(row.rating)) ||
+    Object.values(saved.data.statuses || {}).some(status => transient.has(status));
+  if (!force && saved?.version === 2 && Date.now() - saved.time < (retrySoon ? 600000 : 86400000)) {
     retry.hidden = false;
     return;
   }
   try {
-    const response = await fetch('/api/ratings?' + new URLSearchParams({ q: book?.isbn || query, ...(book?.author && !book.isbn && { author: book.author }), v: '2', ...(force && { fresh: String(Date.now()) }) }), {
+    const response = await fetch('/api/ratings?' + new URLSearchParams({ q: book?.isbn || query, ...(book?.author && !book.isbn && { author: book.author }), v: '2', stream: '1', ...(force && { fresh: String(Date.now()) }) }), {
       signal: AbortSignal.any([current.signal, AbortSignal.timeout(60000)])
     });
     if (!response.ok) throw Error();
-    const data = await response.json();
-    if (!Array.isArray(data.ratings) || current !== controller) return;
+    const data = await readRatingResponse(response, update => {
+      if (current !== controller || saved) return;
+      partial = update;
+      paint(update);
+    });
+    if (current !== controller) return;
+    if (!Array.isArray(data?.ratings)) throw Error('평점 응답 형식 오류');
     const previous = saved?.version === 2 ? saved.data : null;
-    const transient = new Set(['network_error', 'blocked', 'timeout', 'parse_error']);
     if (previous) {
       // Preserve a known score and its original timestamp on a transient miss.
       for (const old of previous.ratings) {
@@ -129,7 +172,7 @@ export async function showRatings(query, book, force = false) {
     save(key, data, query, book);
     paint(data);
   } catch {
-    if (!current.signal.aborted) status.textContent = saved ? '평점을 갱신하지 못해 저장된 결과를 표시해요.' : '평점 사이트에 연결하지 못했어요.';
+    if (!current.signal.aborted) status.textContent = saved ? '평점을 갱신하지 못해 저장된 결과를 표시해요.' : partial?.ratings.length ? '도착한 평점만 표시해요. 나머지는 다시 확인해 주세요.' : '평점 사이트에 연결하지 못했어요.';
   } finally { if (current === controller) retry.hidden = false; }
 }
 

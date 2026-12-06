@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readRatingResponse } from '../public/ratings.js';
 import { mkdirSync } from 'node:fs';
 import { chromium, expect } from '@playwright/test';
 
@@ -28,7 +29,8 @@ try {
     await expect(choice.first()).toBeVisible();
     const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/ratings' && new URL(r.url()).searchParams.get('q') === isbn, {timeout:70000});
     await choice.first().tap();
-    const data = await (await response).json();
+    const wire = await response;
+    const data = await readRatingResponse(new Response(await wire.body(), {headers:wire.headers()}), () => {});
     assert.ok(Array.isArray(data.ratings), title);
     await expect(page.locator('#detail-title')).toHaveText(title);
     await expect(page.locator('#rating-retry')).toBeVisible({timeout:65000});

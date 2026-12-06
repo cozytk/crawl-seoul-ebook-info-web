@@ -62,7 +62,11 @@ class Scope:
 
 
 class SearchTransport:
-    def __init__(self, client=None, browser_client=None):
+    def __init__(self, client=None, browser_client=None, timings=None):
+        self.timings = timings
+        self.active_reads = 0
+        self.io_seconds = 0
+        self.cpu_seconds = 0
         self.loop = asyncio.get_running_loop()
         self.use_browser_http = client is None or browser_client is not None
         self.browser_client = browser_client
@@ -77,6 +81,7 @@ class SearchTransport:
         self.memo_lock = Lock()
 
     async def __aenter__(self):
+        self.started = time.perf_counter()
         self.token = _current.set(self)
         return self
 
@@ -89,6 +94,23 @@ class SearchTransport:
         await self.client.aclose()
         if self.browser_client is not None:
             await self.browser_client.close()
+
+        if self.timings is not None:
+            self.timings.update(wallMs=round(1000*(time.perf_counter()-self.started),1),
+                                upstreamActiveMs=round(1000*self.io_seconds,1),
+                                parserCpuMs=round(1000*self.cpu_seconds,1),
+                                httpRequests=sum(self.counts.values()))
+
+    async def _timed_request(self, url, headers):
+        if not self.active_reads:
+            self.io_start = time.perf_counter()
+        self.active_reads += 1
+        try:
+            return await self._request(url, headers)
+        finally:
+            self.active_reads -= 1
+            if not self.active_reads:
+                self.io_seconds += time.perf_counter()-self.io_start
 
     async def _request(self, url, headers):
         for _ in range(6):
@@ -158,7 +180,7 @@ class SearchTransport:
         key = (url, tuple(sorted((headers or {}).items())))
         task = self.requests.get(key)
         if task is None or task.cancelled():
-            task = self.requests[key] = asyncio.create_task(self._request(url, headers))
+            task = self.requests[key] = asyncio.create_task((self._timed_request if self.timings is not None else self._request)(url, headers))
         self.waiters[key] += 1
         try:
             return await asyncio.shield(task)
@@ -220,8 +242,17 @@ async def run_parser(function):
     token = _scope.set(scope)
     context = contextvars.copy_context()
     _scope.reset(token)
+    transport = active_transport()
+    def measured():
+        start = time.thread_time()
+        try:
+            return function()
+        finally:
+            with transport.memo_lock:
+                transport.cpu_seconds += time.thread_time() - start
+    parser = measured if transport is not None and transport.timings is not None else function
     try:
-        value = await asyncio.get_running_loop().run_in_executor(WORKERS, context.run, function)
+        value = await asyncio.get_running_loop().run_in_executor(WORKERS, context.run, parser)
         return value, scope.failure_status
     finally:
         scope.close()

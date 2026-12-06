@@ -34,8 +34,8 @@ def original_label(result, platform, title):
     result.edition_note = f"원제 {title} · {scope} · {population}"
 
 
-async def ratings(query, author=""):
-    async with SearchTransport():
+async def ratings(query, author="", on_result=None, timings=None):
+    async with SearchTransport(timings=timings):
         explicit = is_isbn(query)
         local = None if explicit else await resolve_work_identity(query)
         isbn = query if explicit else local.isbn
@@ -142,29 +142,41 @@ async def ratings(query, author=""):
             except Exception as error:
                 return None, getattr(error, "status", "network_error")
 
+        tasks = {platform: asyncio.create_task(bounded(platform)) for platform in CRAWLERS}
+
+        async def completed(platform):
+            row, status = await tasks[platform]
+            # An original ISBN discovered by Amazon can identify an unrated
+            # LibraryThing search candidate. Only these two lookups must finish.
+            if platform == "librarything" and status != "blocked" and (not row or row.get("rating") is None):
+                amazon, _ = await tasks["amazon"]
+                edition = metadata.result()[0] if metadata.done() and not metadata.cancelled() else None
+                identity = original_identity(edition)
+                discovered = (amazon or {}).get("isbn")
+                if identity and discovered and is_isbn(discovered):
+                    title, authors = identity
+                    try:
+                        candidate, _ = await asyncio.wait_for(run_parser(
+                            lambda: CRAWLERS["librarything"]().verified_work_record(discovered, title, authors)
+                        ), 6)
+                    except (asyncio.TimeoutError, OSError, ValueError):
+                        candidate = None
+                    result = select_original([candidate], title, authors)
+                    if result:
+                        original_label(result, "librarything", title)
+                        row, status = rating_dict(result), "done"
+            if on_result:
+                on_result(platform, row, status)
+            return row, status
+
+        readers = [asyncio.create_task(completed(platform)) for platform in CRAWLERS]
         try:
-            findings = dict(zip(CRAWLERS, await asyncio.gather(*(bounded(platform) for platform in CRAWLERS))))
-            # A native bookstore result may identify an original-edition ISBN
-            # absent from the union catalogue. Check its public ISBN-to-work map.
-            # An Amazon score or review count must never become a LibraryThing score.
-            amazon, _ = findings["amazon"]
-            lt, _ = findings["librarything"]
-            item = metadata.result()[0] if metadata.done() and not metadata.cancelled() else None
-            identity = original_identity(item)
-            discovered = (amazon or {}).get("isbn")
-            if identity and discovered and is_isbn(discovered) and (not lt or lt.get("rating") is None):
-                title, authors = identity
-                try:
-                    candidate, _ = await asyncio.wait_for(run_parser(
-                        lambda: CRAWLERS["librarything"]().verified_work_record(discovered, title, authors)
-                    ), 6)
-                except (asyncio.TimeoutError, OSError, ValueError):
-                    candidate = None
-                result = select_original([candidate], title, authors)
-                if result:
-                    original_label(result, "librarything", title)
-                    findings["librarything"] = rating_dict(result), "done"
+            findings = dict(zip(CRAWLERS, await asyncio.gather(*readers)))
         finally:
+            for task in [*readers, *tasks.values()]:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*readers, *tasks.values(), return_exceptions=True)
             for task in (linked, metadata):
                 if not task.done():
                     task.cancel()

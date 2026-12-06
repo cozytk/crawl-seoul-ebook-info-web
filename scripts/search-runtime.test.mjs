@@ -1,3 +1,4 @@
+import { needsSearchRefresh } from '../public/search-cache.js';
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import express from "express";
@@ -151,4 +152,23 @@ test("closing an SSE connection cancels the remaining provider requests", async 
     const timeout = setTimeout(() => reject(new Error("upstream was not cancelled")), 1000);
     stopped.promise.then(() => clearTimeout(timeout));
   })]);
+});
+
+test("compact event stream sends each provider once, with a completion marker and no duplicate catalog", async t => {
+  const base = await serve(t, async item => result(item.id));
+  const body = await (await fetch(base+'/stream?q=book&compact=1')).text();
+  const frames = body.trim().split('\n\n').map(frame=>frame.split('\n'));
+  assert.equal(frames.filter(([type])=>type==='event: provider').length,2);
+  const [type, payload] = frames.at(-1);
+  assert.equal(type,'event: done');
+  const done = JSON.parse(payload.slice(6));
+  assert.equal(done.totalProviders,2);
+  assert.equal(done.libraryResults,undefined);
+});
+
+test("browser freshness uses the source check time and notices newly added catalogues", () => {
+  const cached = {searchedAt:'2026-01-01T00:10:00Z',libraryResults:[{providerId:'a',checkedAt:'2026-01-01T00:01:00Z'}]};
+  assert.equal(needsSearchRefresh(cached,[{id:'a'}],Date.parse('2026-01-01T00:02:59Z')),false);
+  assert.equal(needsSearchRefresh(cached,[{id:'a'}],Date.parse(cached.searchedAt)),true);
+  assert.equal(needsSearchRefresh(cached,[{id:'b'}],Date.parse('2026-01-01T00:01:01Z')),true);
 });

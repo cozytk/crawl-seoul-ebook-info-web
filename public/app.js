@@ -3,7 +3,7 @@ import { showRatings } from './ratings.js';
 import { syncWatch, pruneWatches, watchState } from './shelf-watch.js';
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, compareEntries, isSam, previewEntries, sourceIssues, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
 import { classifyTitle, loadShelf, registerTitles, saveShelf } from './shelf-model.js';
-import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, recoverEunpyeongSearch, writeSearchCache } from './search-cache.js';
+import { needsSearchRefresh, eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, recoverEunpyeongSearch, writeSearchCache } from './search-cache.js';
 import { bookIdentity, normalizeBookSelection, titleKey } from './book-identity.js';
 import { mountSearchHistory } from './search-history.js';
 import { mountBookPicker } from './book-picker.js';
@@ -308,20 +308,20 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       const watched = watchState(state.selection || query).latest;
       if (cached && !(watched?.searchedAt > cached.searchedAt)) {
         Object.assign(state, { providers: cached.libraryResults, searchedAt: cached.searchedAt, complete: true, fromStorage: true });
-        const retryIds = eunpyeongRetryIds(cached);
-        if (!retryIds.length) {
+        const retryIds = needsSearchRefresh(cached,state.config) ? null : eunpyeongRetryIds(cached);
+        if (retryIds && !retryIds.length) {
           announce(`${query}의 저장된 검색 결과를 불러왔습니다.`);
           return;
         }
         recoveringStored = true;
-        providers = retryIds;
+        providers = retryIds || undefined;
         Object.assign(previous, { providers: state.providers.slice(), searchedAt: state.searchedAt, fromStorage: true });
-        Object.assign(state, { complete: false, retrying: new Set(retryIds), retryTotal: retryIds.length });
+        Object.assign(state, { complete: false, retrying: new Set(retryIds || []), retryTotal: retryIds?.length || 0 });
         render();
       }
     }
     announce(`${query} 검색을 시작합니다. 도착하는 결과부터 표시합니다.`);
-    const params = new URLSearchParams({ q: query });
+    const params = new URLSearchParams({ q: query, compact: '1' });
     if (providers?.length) params.set('providers', providers.join(','));
     if (fresh) params.set('fresh', '1');
     const response = await fetch(`/api/search/stream?${params}`, { signal: controller.signal });
@@ -333,6 +333,33 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
     const decoder = new TextDecoder();
     let buffer = '';
     let receivedDone = false;
+    const refreshedIds = new Set();
+    let recovery;
+    let frame;
+    const retryableSources = ['eunpyeong-ebook','eunpyeong-public'].filter(id => !providers || providers.includes(id));
+    const received = new Map();
+    function startRecovery() {
+      if (recovery || !retryableSources.every(id => received.has(id))) return;
+      const subset = retryableSources.map(id => received.get(id));
+      if (!subset.some(p => !p.ok && p.catalogueNotice)) return;
+      // Keep the existing bounded retry policy, but overlap it with unrelated
+      // libraries. A later search must never receive results from this request.
+      recovery = recoverEunpyeongSearch(query, { libraryResults:subset, searchedAt:state.searchedAt },
+        { signal:controller.signal, providers:retryableSources }).then(data => {
+          if (requestId === state.requestId && !controller.signal.aborted) {
+            mergeResults(data.libraryResults);
+            render();
+          }
+          return data;
+        }).catch(() => null);
+    }
+    function scheduleRender() {
+      if (frame || document.hidden) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        if (requestId === state.requestId && state.loading) render();
+      });
+    }
     function mergeResults(results) {
       for (const result of results) {
         const index = state.providers.findIndex(p => p.providerId === result.providerId);
@@ -350,18 +377,28 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       const data = JSON.parse(payload);
       if (type === 'start') {
         if (!preserve && !recoveringStored) state.total = data.totalProviders || state.total;
-        state.searchedAt = data.searchedAt || '';
+        if (!state.fromStorage) state.searchedAt = data.searchedAt || '';
       } else if (type === 'provider') {
+        refreshedIds.add(data.providerId);
         mergeResults([data]);
+        if (retryableSources.includes(data.providerId)) {
+          received.set(data.providerId,data);
+          startRecovery();
+        }
       } else if (type === 'done') {
         receivedDone = true;
         state.searchedAt = data.searchedAt || state.searchedAt;
         // Some servers include final results; others only signal completion.
-        if (Array.isArray(data.libraryResults)) mergeResults(data.libraryResults);
+        if (Array.isArray(data.libraryResults)) {
+          for (const provider of data.libraryResults) refreshedIds.add(provider.providerId);
+          mergeResults(data.libraryResults);
+        }
+        if (recoveringStored && !providers) state.providers = state.providers.filter(p => refreshedIds.has(p.providerId));
         state.complete = true;
       } else if (type === 'error') {
         throw new Error(data.error || '검색을 완료하지 못했습니다.');
-      }
+      } else return;
+      scheduleRender();
     }
     while (true) {
       const { value, done } = await reader.read();
@@ -373,11 +410,20 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
         buffer = buffer.slice(end + 2);
       }
       if (done && buffer.trim()) consume(buffer);
-      render();
       if (done) break;
     }
     if (!receivedDone) throw new Error('검색 연결이 중간에 끊겼습니다.');
-    const recovered = await recoverEunpyeongSearch(query, { libraryResults: state.providers, searchedAt: state.searchedAt }, {
+    if (frame) cancelAnimationFrame(frame);
+    if (recovery) {
+      const early = await recovery;
+      if (requestId !== state.requestId) return;
+      if (early) {
+        mergeResults(early.libraryResults);
+        if (early.searchedAt > state.searchedAt) state.searchedAt = early.searchedAt;
+      }
+    }
+    const currentResults = { libraryResults:state.providers, searchedAt:state.searchedAt };
+    const recovered = recovery ? currentResults : await recoverEunpyeongSearch(query, { libraryResults: state.providers, searchedAt: state.searchedAt }, {
       signal: controller.signal, providers,
       onRetry(ids, data) {
         Object.assign(state, { providers: data.libraryResults, complete: false, retrying: new Set(ids), retryTotal: ids.length });
@@ -395,6 +441,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
     announce(`${query} 검색 완료. ${$('#result-meta').textContent}${sourceIssues(state.providers).length ? ' 일부 검색처의 결과를 모두 확인하지 못했습니다.' : ''}`);
   } catch (error) {
     if (requestId !== state.requestId || error.name === 'AbortError') return;
+    controller.abort();
     if ((preserve || recoveringStored) && hasSearchResults(previous.providers)) Object.assign(state, previous);
     state.complete = false;
     state.error = navigator.onLine === false ? '인터넷 연결이 끊겼습니다. 연결 후 다시 시도해 주세요.' : error.message || '검색을 완료하지 못했습니다.';
@@ -423,9 +470,9 @@ function render() {
   $('#refresh-search').disabled = state.loading;
   $('#book-results').setAttribute('aria-busy', String(state.loading));
   const cacheNote = $('#cache-note');
-  cacheNote.hidden = state.loading || (!state.fromStorage && !state.providers.some(p => p.cacheHit));
+  cacheNote.hidden = !state.fromStorage && (state.loading || !state.providers.some(p => p.cacheHit));
   if (!cacheNote.hidden) cacheNote.textContent = state.fromStorage
-    ? `이 브라우저에 저장된 결과 · ${formatCheckedAt(state.searchedAt)} 확인. 최신 상태는 ‘새로 확인’을 눌러 조회하세요.`
+    ? `이 브라우저에 저장된 결과 · ${formatCheckedAt(state.searchedAt)} 확인. ${state.loading ? '도착하는 도서관부터 최신 상태로 바꾸고 있어요.' : '최신 상태는 ‘새로 확인’을 눌러 조회하세요.'}`
     : '최근 확인한 결과를 불러왔어요. 최신 상태는 ‘새로 확인’을 눌러 조회하세요.';
   $('#status-dot').className = `status-dot${state.loading ? ' pending' : state.error || state.stopped || issues.length ? ' interrupted' : ''}`;
   $('#search-progress').style.width = `${state.complete ? 100 : Math.max(3, progressDone / progressTotal * 100)}%`;
@@ -466,16 +513,44 @@ function render() {
   renderResults();
   if ($('#sources-dialog').open) renderSources();
 }
+// Providers arrive as immutable snapshots. Reclassify only a replacement
+// snapshot or a different selected edition when streaming or filtering.
+const indexedProviders = new WeakMap();
+function indexedResults() {
+  let unverified = false;
+  const entries = state.providers.flatMap(provider => {
+    let index = indexedProviders.get(provider);
+    if (!index || index.selection !== state.selection) {
+      index = {selection:state.selection, unverified:false};
+      index.entries = entriesFrom([provider]).filter(entry => {
+        if (!state.selection) return true;
+        const match = bookIdentity(state.selection,entry.book);
+        if (match === 'unknown') index.unverified = true;
+        return match === 'match';
+      });
+      indexedProviders.set(provider,index);
+    }
+    unverified ||= index.unverified;
+    return index.entries;
+  });
+  return {entries, unverified};
+}
+
 function renderResults() {
-  const entries = entriesFrom(state.providers, state.selection);
+  const {entries, unverified} = indexedResults();
   const identityNote = $('#identity-note');
-  const unverified = state.selection && state.providers.some(provider => provider.books?.some(book => bookIdentity(state.selection, book) === 'unknown'));
   identityNote.hidden = !unverified;
   if (unverified) identityNote.textContent = '같은 제목으로 조회됐지만 저자나 ISBN을 확인할 수 없는 소장 정보가 있습니다.';
+  const counts = {all:new Set(), ebook:new Set(), audio:new Set(), physical:new Set()};
+  for (const entry of filterEntries(entries,state.filters,'format')) {
+    const key = titleKey(state.selection?.title || entry.book.title);
+    counts.all.add(key);
+    counts[formatOf(entry)].add(key);
+  }
   for (const node of document.querySelectorAll('#format-filters [data-format]')) {
     const format = node.dataset.format;
     node.setAttribute('aria-pressed', String(state.filters.format === format));
-    node.querySelector('span').textContent = groupEntries(filterEntries(entries, { ...state.filters, format }), state.sort, state.query, state.selection).length;
+    node.querySelector('span').textContent = counts[format].size;
   }
   $('#reset-filters').hidden = Object.values(state.filters).every(value => value === 'all');
   renderRecommendation(filterEntries(entries, state.filters));
@@ -519,7 +594,7 @@ function renderLibraryOptions(entries, candidate) {
   const panel = $('#library-options');
   const edition = state.selection || (candidate?.book.author && { title: candidate.book.title, author: candidate.book.author });
   const ordered = edition && candidate ? entries.filter(entry => entry.key !== candidate.key && !entry.provider.isExternalProvider &&
-    bookIdentity(edition, entry.book) === 'match').sort(compareEntries) : [];
+    (state.selection || bookIdentity(edition, entry.book) === 'match')).sort(compareEntries) : [];
   const seen = new Set([candidate && (candidate.book.localLibraryName || candidate.provider.providerId)]);
   const options = ordered.filter(entry => {
     const location = entry.book.localLibraryName || entry.provider.providerId;
@@ -548,7 +623,7 @@ function renderLibraryOptions(entries, candidate) {
     if (focused === destination.dataset.focusKey) destination.focus({ preventScroll: true });
   }
 }
-function renderBooks(entries = entriesFrom(state.providers, state.selection)) {
+function renderBooks(entries = indexedResults().entries) {
   const filtered = filterEntries(entries, state.filters);
   const groups = groupEntries(filtered.filter(entry => !isSam(entry)), state.sort, state.query, state.selection);
   const paidGroups = groupEntries(filtered.filter(isSam), state.sort, state.query, state.selection);

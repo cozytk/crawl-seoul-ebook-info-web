@@ -45,3 +45,43 @@ class CatalogIdentityTests(unittest.TestCase):
         self.assertEqual((row.platform, row.rating, row.rating_scale), ("librarything", 3.165, 5))
         self.assertIsNone(row.rating_count)
         self.assertEqual(row.text_review_count, 0)
+
+
+class RatingWireTests(unittest.TestCase):
+    def test_browser_receives_verified_result_while_other_platform_is_pending(self):
+        import asyncio
+        import json
+        import threading
+        from http.client import HTTPConnection
+        from http.server import ThreadingHTTPServer
+        from api import ratings as endpoint
+        first = {"platform":"aladin","rating":9,"rating_scale":10,"isbn":"9788936474423"}
+        rest = threading.Event()
+        payload = {"ratings":[first],"statuses":{"aladin":"done","amazon":"blocked"}}
+
+        async def lookup(query, author, on_result, timings):
+            on_result("aladin", first, "done")
+            await asyncio.to_thread(rest.wait, 5)
+            return payload
+
+        with patch.object(endpoint, "ratings", side_effect=lookup) as crawl:
+            with ThreadingHTTPServer(("127.0.0.1", 0), endpoint.handler) as server:
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    connection = HTTPConnection(*server.server_address, timeout=5)
+                    connection.request("GET", "/api/ratings?q=9788936474423&stream=1&fresh=1")
+                    body = connection.getresponse()
+                    self.assertEqual(json.loads(body.readline())["row"], first)
+                    rest.set()
+                    self.assertEqual(json.loads(body.readline())["done"], payload)
+                    connection.close()
+                    connection = HTTPConnection(*server.server_address, timeout=5)
+                    connection.request("GET", "/api/ratings?q=9788936474423&stream=1")
+                    self.assertEqual(json.load(connection.getresponse()), payload)
+                    connection.close()
+                    self.assertEqual(crawl.call_count,1)
+                finally:
+                    rest.set()
+                    server.shutdown()
+                    thread.join()

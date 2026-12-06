@@ -21,6 +21,15 @@ function openCache() {
   return database;
 }
 
+// The upstream success cache lasts two minutes. A targeted refresh must not
+// reset the age of unrelated holdings in the browser snapshot.
+export function needsSearchRefresh(cached, catalog, now = Date.now()) {
+  return cached.libraryResults.some(provider => {
+    const age = now - Date.parse(provider.attemptedAt || provider.checkedAt || cached.searchedAt);
+    return !(age >= 0 && age < 120_000);
+  }) || catalog.some(source => !cached.libraryResults.some(provider => provider.providerId === source.id));
+}
+
 export function hasSearchResults(libraryResults) {
   return libraryResults.some(provider => provider.ok && provider.searchable);
 }
