@@ -17,6 +17,16 @@ const proxy = proxyURL && {server:proxyURL.origin, username:decodeURIComponent(p
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH, proxy});
 
 function instrument() {
+  // DevTools may evict an incremental fetch body. Tee only the small ratings
+  // response to record public scope/counts and final server timings.
+  const fetchPage = window.fetch;
+  window.fetch = async (...args) => {
+    const response = await fetchPage(...args);
+    if (new URL(response.url, location.href).pathname === '/api/ratings') {
+      window.ratingWire = response.clone().text().catch(() => null);
+    }
+    return response;
+  };
   document.addEventListener('click', event => {
     if (!event.target.closest('.book-options button')) return;
     const start = performance.now();
@@ -48,14 +58,16 @@ async function measure([title, publisher, isbn]) {
   const network = [];
   page.on('response', response => {
     const {pathname,searchParams} = new URL(response.url());
-    if (!['/api/ratings','/api/search/stream'].includes(pathname)) return;
+    if (!['/api/ratings','/api/search/stream'].includes(pathname) || (response.status() >= 300 && response.status() < 400)) return;
     pending.push((async () => {
       const body = await response.body();
       const extension = pathname.endsWith('/stream') ? '.sse' : '.ratings';
       await fs.writeFile(out+'/'+isbn+extension, body);
       network.push({path:pathname, q:searchParams.get('q'), status:response.status(),
         edge:response.headers()['x-vercel-cache'], timing:response.request().timing(), bytes:body.length});
-    })());
+    })().catch(error => {
+      network.push({path:pathname, status:response.status(), captureError:error.message});
+    }));
   });
   await page.addInitScript(instrument);
   try {
@@ -76,6 +88,23 @@ async function measure([title, publisher, isbn]) {
         net:performance.getEntriesByType('resource').filter(r=>r.name.includes('/api/search') || r.name.includes('/api/ratings'))
           .map(r=>({path:new URL(r.name).pathname, headers:r.responseStart-r.startTime, end:r.responseEnd-r.startTime, bytes:r.encodedBodySize}))
       }));
+      await Promise.all(pending);
+      const ratingWire = await page.evaluate(() => window.ratingWire);
+      if (ratingWire) {
+        const messages = ratingWire.trim().split('\n').map(line=>JSON.parse(line));
+        const last = messages.at(-1);
+        const data = last.done || last;
+        assert.ok(Array.isArray(data.ratings), 'No complete ratings response');
+        for (const row of data.ratings.filter(row=>Number.isFinite(row.rating))) {
+          if (['goodreads','amazon','librarything'].includes(row.platform)) {
+            assert.ok(['work','original_product'].includes(row.comparison_scope));
+          } else {
+            assert.equal(row.isbn,isbn);
+            assert.equal(row.comparison_scope,'edition');
+          }
+        }
+        await fs.writeFile(out+'/'+isbn+'.ratings',ratingWire);
+      }
       const line = JSON.stringify({title,isbn,sample,...metrics});
       console.log(line);
       await fs.appendFile(out+'/summary.jsonl',line+'\n');

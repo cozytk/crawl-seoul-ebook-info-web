@@ -73,6 +73,7 @@ class SearchTransport:
         self.client = client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(8, connect=4),
                                                  limits=httpx.Limits(max_connections=20, max_keepalive_connections=12))
         self.requests = {}
+        self.denied_services = set()
         self.waiters = Counter()
         self.domains = _domain_limits.setdefault(self.loop, {})
         self.counts = Counter()
@@ -114,10 +115,19 @@ class SearchTransport:
 
     async def _request(self, url, headers):
         for _ in range(6):
-            domain = urlsplit(url).hostname
+            target = urlsplit(url)
+            domain = target.hostname
+            # LibraryThing exposes an independently documented, rate-limited
+            # Work Info API. A denied HTML page is never retried in this search.
+            service = "workinfo" if domain == "www.librarything.com" and target.path == "/api/json/workinfo.js" else "web"
+            def blocked(all_services=False):
+                self.denied_services.add((domain, "*" if all_services else service))
+                return FetchFailure("blocked")
             semaphore = self.domains.setdefault(domain, asyncio.Semaphore(3))
             try:
                 async with semaphore:
+                    if (domain, "*") in self.denied_services or (domain, service) in self.denied_services:
+                        raise FetchFailure("blocked")
                     if domain == "www.librarything.com" and urlsplit(url).path == "/api/json/workinfo.js":
                         await asyncio.sleep(librarything_api_delay())
                     self.counts[domain] += 1
@@ -159,7 +169,7 @@ class SearchTransport:
                 url = location
                 continue
             if response.status_code in {401, 403, 429, 503} or response.headers.get("x-amzn-waf-action") in {"challenge", "captcha"}:
-                raise FetchFailure("blocked")
+                raise blocked(all_services=response.status_code == 429)
             if response.status_code == 404:
                 raise FetchFailure("not_found")
             if not response.is_success:
@@ -170,9 +180,9 @@ class SearchTransport:
                 text = response.content.decode("cp949", errors="replace")
             if domain == "www.amazon.com" and (urlsplit(str(response.url)).path.startswith("/checkpoint/")
                     or "<title>Robot Check" in text[:10000] or 'action="/errors/validateCaptcha"' in text[:20000]):
-                raise FetchFailure("blocked")
+                raise blocked()
             if any(marker in text[:10000].lower() for marker in ("/cdn-cgi/challenge-platform", "performing security verification", "validatecaptcha", "awswafcookiedomainlist", "awswafintegration")):
-                raise FetchFailure("blocked")
+                raise blocked()
             return PageResponse(text, str(response.url))
         raise FetchFailure("network_error")
 

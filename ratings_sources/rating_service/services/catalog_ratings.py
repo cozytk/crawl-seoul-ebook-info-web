@@ -148,7 +148,7 @@ async def ratings(query, author="", on_result=None, timings=None):
             row, status = await tasks[platform]
             # An original ISBN discovered by Amazon can identify an unrated
             # LibraryThing search candidate. Only these two lookups must finish.
-            if platform == "librarything" and status != "blocked" and (not row or row.get("rating") is None):
+            if platform == "librarything" and (not row or row.get("rating") is None):
                 amazon, _ = await tasks["amazon"]
                 edition = metadata.result()[0] if metadata.done() and not metadata.cancelled() else None
                 identity = original_identity(edition)

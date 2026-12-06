@@ -85,3 +85,21 @@ class RatingWireTests(unittest.TestCase):
                     rest.set()
                     server.shutdown()
                     thread.join()
+
+
+class PublicServiceLimitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_denied_html_stops_html_requests_and_429_stops_the_whole_origin(self):
+        import httpx
+        from crawlers.transport import SearchTransport, FetchFailure
+        requests = []
+        def serve(request):
+            path = request.url.path
+            requests.append(path)
+            return httpx.Response(403 if path == "/title/Test" else 429)
+        client = httpx.AsyncClient(transport=httpx.MockTransport(serve))
+        async with SearchTransport(client=client) as transport:
+            for path in ("/title/Test", "/search", "/api/json/workinfo.js?ids=1", "/api/json/workinfo.js?ids=2"):
+                with self.assertRaises(FetchFailure) as failure:
+                    await transport.get("https://www.librarything.com"+path)
+                self.assertEqual(failure.exception.status,"blocked")
+        self.assertEqual(requests,["/title/Test","/api/json/workinfo.js"])
