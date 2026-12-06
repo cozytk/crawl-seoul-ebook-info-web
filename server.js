@@ -10,6 +10,8 @@ import { normalizeIsbn } from "./public/book-identity.js";
 import { parseSamSearchPage, parseCremaClubSearchPage } from "./lib/subscription-catalogs.js";
 import { parseSenSearchPage, senSearchRequest } from "./lib/sen-catalog.js";
 import { parseOverdriveSearchPage } from "./lib/overdrive-catalog.js";
+import { fetchGuroPublicSearch } from "./lib/guro-catalog.js";
+import { parseBookcubeSearchPage } from "./lib/bookcube-catalog.js";
 import { load } from "cheerio";
 import iconv from "iconv-lite";
 import path from "node:path";
@@ -48,6 +50,13 @@ const libraryProviders = [
   { id: "gangbuk-owned", name: "강북문화정보도서관 소장형",
     baseURL: "https://ebook.gblib.or.kr/elibrary-front/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}",
     loginURL: "https://ebook.gblib.or.kr/elibrary-front/member/memberLogin.ink", loginGuideURL: "https://ebook.gblib.or.kr/elibrary-front/helpDesk/pcGuide.ink" },
+  { id: "guro-owned", name: "구로구청 전자도서관 소장형",
+    baseURL: "https://ebook.guro.go.kr/elibrary-front/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}",
+    loginURL: "https://lib.guro.go.kr/#/login", loginGuideURL: "https://www.guro.go.kr/www/contents.do?key=2506" },
+  { id: "geumcheon-owned", name: "금천구립도서관 소장형", catalogLayout: "bookcube-library",
+    baseURL: "https://elib.geumcheonlib.seoul.kr/FxLibrary/product/list/?keyoption2=1&keyword={searchTerm}&searchType=search&searchoption=1",
+    loginURL: "https://geumcheonlib.seoul.kr/geumcheonlib/kolasLogin/login.do?selfId=1138",
+    loginGuideURL: "https://elib.geumcheonlib.seoul.kr/FxLibrary/help/userGuide/" },
   { id: "dongjak-owned", name: "동작구통합도서관 소장형",
     baseURL: "https://ebook.dongjak.go.kr/elibrary-front/search/searchList.ink?schClst=all&schDvsn=000&orderByKey=&schTxt={searchTerm}",
     loginURL: "https://ebook.dongjak.go.kr/elibrary-front/member/memberLogin.ink", loginGuideURL: "https://ebook.dongjak.go.kr/elibrary-front/helpDesk/libraryGuide.ink" },
@@ -324,13 +333,17 @@ async function searchProvider(provider, query, { signal: parentSignal } = {}) {
       result = await fetchSeoulBooks(provider, query, controller.signal);
     } else if (provider.id === "sen") {
       result = await fetchSenBooks(query, controller.signal);
-    } else if (provider.catalogLayout === "overdrive") {
+    } else if (provider.catalogLayout === "overdrive" || provider.catalogLayout === "bookcube-library") {
       result = await collectProviderSearchPages(async (page, signal) => {
         const url = new URL(searchURL);
         if (page > 1) url.searchParams.set("page", String(page));
         const response = await fetch(url, { headers: queryHeaders, signal });
         assertProviderResponse(response);
-        return { response, ...parseOverdriveSearchPage(await response.text(), url.href) };
+        const html = await response.text();
+        const parsed = provider.catalogLayout === "overdrive"
+          ? parseOverdriveSearchPage(html, url.href)
+          : parseBookcubeSearchPage(html, url.href, page, decideAvailability);
+        return { response, ...parsed };
       }, controller.signal);
     } else if (provider.id === "seodaemun") {
       result = await collectProviderSearchPages(async (page, signal) => {
@@ -623,7 +636,8 @@ async function fetchHtmlBooks(provider, query, signal) {
     const yes24Style = provider.id === "jongno" || provider.catalogLayout === "yes24-library";
     const pageKey = yes24Style || provider.id === "gangnam" ? "page_num" : "pageIndex";
     const url = `${constructURL(provider, query)}&${pageKey}=${page}`;
-    const response = await fetch(url, { headers: queryHeaders, signal });
+    const fetchPage = provider.id === "guro-owned" ? fetchGuroPublicSearch : fetch;
+    const response = await fetchPage(url, { headers: queryHeaders, signal });
     assertProviderResponse(response);
     const html = await decodeProviderHtml(response, provider);
     const $ = load(html);
@@ -633,7 +647,13 @@ async function fetchHtmlBooks(provider, query, signal) {
         ? pickNumber($(".book_list").text().replace(/,/g, ""), [/(\d+)종/])
         : pickNumber(html.replace(/,/g, ""), [/totalCount\s*:\s*["'](\d+)/]);
     if (totalResults === null) throw providerDataError("도서관 검색 결과 구조를 확인할 수 없습니다.");
-    const books = parseBooksFromHtml(html, query, url);
+    const books = parseBooksFromHtml(html, query, url).map(book => {
+      if (provider.id !== "guro-owned" || !book.detailURL) return book;
+      const type = new URL(book.detailURL, url).searchParams.get("cttsDvsnCode");
+      if (type === "001") return { ...book, contentKind: "ebook", contentType: "EB" };
+      if (type === "002") return { ...book, contentKind: "audiobook", contentType: "AB" };
+      return book;
+    });
     if (totalResults > 0 && !books.length) throw providerDataError("도서관 검색 결과는 있지만 도서 정보를 읽지 못했습니다.");
     const pageSize = yes24Style ? 10 : 20;
     // Gangnam renders its empty-result message inside a .book placeholder.
