@@ -85,7 +85,7 @@ for (const engine of [chromium, webkit]) {
         await audit('filter');
       }
       await press('#select-all');
-      await expect($('#reading-filter :checked')).toHaveCount(6);
+      await expect($('#reading-filter :checked')).toHaveCount(7);
       await press('#select-planned');
       if (mobile) await press('#reading-dialog form button');
       await press('#shelf-bulk summary');
@@ -148,7 +148,7 @@ for (const engine of [chromium, webkit]) {
         await press('#select-all');
         await page.setViewportSize({ width: 874, height: 402 });
         await expect($('#reading-dialog')).not.toBeVisible();
-        await expect($('.shelf-index input:checked')).toHaveCount(6);
+        await expect($('.shelf-index input:checked')).toHaveCount(7);
         await page.setViewportSize({ width, height });
         await expect($('#reading-trigger')).toHaveText('모든 상태');
         await $('#shelf-title').fill('새로 등록할 책');

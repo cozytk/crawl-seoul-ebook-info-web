@@ -13,6 +13,7 @@ test('SEN requests its public combined catalogue with native search headers and 
   assert.equal(url.pathname, '/api/contents/search');
   assert.equal(url.searchParams.get('searchKeyword'), '시간고양이');
   assert.equal(url.searchParams.get('currentCount'), '2');
+  assert.equal(url.searchParams.get('pageCount'), '20');
   assert.equal(url.searchParams.get('userId'), '');
   assert.equal(headers['X-Requested-With'], 'XMLHttpRequest');
 });

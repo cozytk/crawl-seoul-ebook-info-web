@@ -5,7 +5,7 @@ export * from './shelf-books.js';
 export { loadShelf, saveShelf } from './shelf-local.js';
 import { shelfBook } from './shelf-books.js';
 
-function routeFor(entry) {
+export function routeFor(entry) {
   const { book } = entry;
   const physical = formatOf(entry) === 'physical';
   if (physical && book.isMutualLoanAvailable === true) return 'mutual';

@@ -1,3 +1,4 @@
+import { sectionToggle } from './disclosure.js';
 import { mountSearchHistory } from './search-history.js';
 import { loadFilters, saveFilter, OWNER_KEY, scopeKey, shelfOwner } from './shelf-local.js';
 import { editionRatings, mountSavedRatings, shelfRatingSummary } from './ratings.js';
@@ -6,10 +7,21 @@ import { migrateWatchKeys, syncWatch, pruneWatches, newerSnapshot, watchState, W
 import { classifyTitle, isReadingActive, loadShelf, needsDailyCheck, readingStatus, READING_STATES, registerTitles,
   saveShelf, shelfBook, shelfBookKey, shelfWorkKey, SHELF_KEY, updateReadingStatus } from './shelf-model.js';
 import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, recoverEunpyeongSearch, writeSearchCache } from './search-cache.js';
+import { mountListArchive } from './list-archive.js';
 import { mountBookPicker } from './book-picker.js';
 
 const $ = (selector) => document.querySelector(selector);
+mountListArchive();
 const lanes = [...document.querySelectorAll('[data-category]')];
+for (const lane of lanes) {
+  const header = lane.querySelector('.shelf-lane-heading');
+  const body = document.createElement('div');
+  body.id = 'books-' + lane.dataset.category;
+  while (header.nextElementSibling) body.append(header.nextElementSibling);
+  lane.append(body);
+  sectionToggle(header.querySelector('h3'), body, { count: header.querySelector('.shelf-lane-count') });
+}
+
 const input = $('#shelf-title');
 const bulk = $('#shelf-titles');
 const refresh = $('#shelf-refresh');
@@ -104,6 +116,8 @@ function revealBook(key) {
   readingOptions.find(input => input.value === readingStatus(book)).checked = true;
   setView('all');
   const row = [...document.querySelectorAll('.shelf-lane:not([hidden]) .shelf-book')].find(row => row.dataset.bookKey === key);
+  const section = row?.closest('.shelf-lane');
+  section?.querySelector('.shelf-lane-heading button[aria-expanded="false"]')?.click();
   row?.scrollIntoView({ block: 'center' });
   row?.querySelector('.book-title-link').focus({ preventScroll: true });
 }
@@ -495,7 +509,7 @@ function renderBook(book, showPaid) {
   actions.append(links);
   if (canManage) actions.append(bookManagement(book, name));
   row.append(actions);
-  if (ratings.length) row.append(shelfRatingSummary(ratings));
+  if (ratings.length) row.append(shelfRatingSummary(ratings, key, showPaid));
   return row;
 }
 
@@ -570,8 +584,10 @@ function render() {
     const category = lane.dataset.category;
     const showPaid = category === 'sam';
     const items = filtered.filter(book => {
-      if (!isReadingActive(book)) return category === (readingStatus(book) === 'borrowed' ? 'borrowed' : 'archived');
-      if (category === 'archived' || category === 'borrowed') return false;
+      if (!isReadingActive(book)) {
+        const status = readingStatus(book);
+        return category === (['read', 'stopped'].includes(status) ? 'archived' : status);
+      }
       const result = results.get(shelfBookKey(book));
       if (view === 'waiting' && !result) return false;
       return showPaid ? result?.paid && (view !== 'waiting' || result.category === 'sam') : (result?.category || 'check') === category;
@@ -587,7 +603,7 @@ function render() {
         if (replacementMenu) replacementMenu.open = true;
       }
       const focusedRow = rows.find(row => row.dataset.bookKey === focusedBook);
-      if (!lane.hidden && focusedRow && (!replacement || focusedCategory === category)) replacement = (
+      if (!lane.hidden && !list.parentElement.hidden && focusedRow && (!replacement || focusedCategory === category)) replacement = (
         [...focusedRow.querySelectorAll('[data-action]')].find((action) => action.dataset.action === focusedAction) ||
         focusedRow.querySelector('[data-action="search"]')
       );

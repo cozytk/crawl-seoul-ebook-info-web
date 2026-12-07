@@ -1,3 +1,4 @@
+import { sectionToggle } from './disclosure.js';
 import { bookIdentity, normalizeIsbn } from './book-identity.js';
 
 const sites = { kyobo: '교보문고', yes24: 'YES24', aladin: '알라딘', sarak: '사락', watcha: '왓챠피디아', goodreads: 'Goodreads', amazon: 'Amazon', librarything: 'LibraryThing' };
@@ -26,6 +27,7 @@ function ratingRows(query, rows, data, legacy, isbn) {
       const rated = Number.isFinite(row?.rating);
       const box = node('li', '', rated ? 'rating-card rated' : 'rating-card');
       box.dataset.domain = foreignSites.has(id) ? 'foreign' : 'domestic';
+      box.dataset.platform = id;
       const label = node('strong', name);
       box.append(label);
       if (rated) {
@@ -57,6 +59,7 @@ function ratingRows(query, rows, data, legacy, isbn) {
 }
 
 function fillLedger(list, values, isbn, legacy) {
+  const focused = list.contains(document.activeElement) && document.activeElement.closest('.rating-card')?.dataset.platform;
   list.replaceChildren();
   const groups = [];
   for (const [domain, heading] of [['domestic', '국내 평점'], ['foreign', '해외 평점']]) {
@@ -70,6 +73,7 @@ function fillLedger(list, values, isbn, legacy) {
     list.append(group);
     groups.push({group, items});
   }
+  if (focused) values.find(item => item.dataset.platform === focused)?.querySelector('a')?.focus({preventScroll:true});
   return () => { for (const {group, items} of groups) group.hidden = items.every(item => item.hidden); };
 }
 
@@ -201,10 +205,11 @@ export function shelfRatingCount(row) {
   return written.join(' · ') || '평가 수 미제공';
 }
 
-export function shelfRatingSummary(rows) {
+export function shelfRatingSummary(rows, bookKey, paid) {
   if (!rows.length) return null;
   const section = node('div','','shelf-rating-summary');
-  section.append(node('h5','조회한 평점'));
+  const heading = node('h5','조회한 평점');
+  section.append(heading);
   const list = node('ul','','shelf-rating-list');
   for (const row of rows) {
     const item = node('li','','shelf-rating-row');
@@ -220,6 +225,9 @@ export function shelfRatingSummary(rows) {
     list.append(item);
   }
   section.append(list);
+  const count = node('span', rows.length + '곳', 'section-count');
+  const toggle = sectionToggle(heading, list, { count, key: 'shelf-rating:' + (paid ? 'sam:' : '') + bookKey });
+  toggle.dataset.action = 'toggle-ratings';
   return section;
 }
 

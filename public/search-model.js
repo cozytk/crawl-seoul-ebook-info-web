@@ -90,8 +90,21 @@ export function previewEntries(entries, limit = 3) {
   return [...selected, ...entries.filter(entry => !selected.includes(entry))];
 }
 
+export function sourceStatusLabel(result) {
+  if (result.refreshFailed) return '갱신 실패 · 이전 결과';
+  if (!result.ok || !result.searchable) {
+    if (result.failureKind === 'timeout') return '응답 시간 초과';
+    if (result.catalogueNotice || result.failureKind === 'catalogue_notice') return '도서관 오류 안내';
+    if (result.failureKind === 'invalid_response') return '검색 응답 형식 오류';
+    if (result.statusCode >= 400) return '응답 오류 (HTTP ' + result.statusCode + ')';
+    return result.lastKnown ? '현재 확인 불가' : '연결 오류';
+  }
+  if (result.partialResults) return result.partialReason === 'page_limit' ? '일부 확인 · 페이지 한도' : '일부 확인';
+  return result.books?.length ? result.books.length + '개 이용 정보' : '결과 없음';
+}
+
 export function sourceIssues(providers) {
-  return providers.filter(p => !p.ok || !p.searchable || p.partialResults);
+  return providers.filter(p => !p.ok || !p.searchable || p.partialResults || p.refreshFailed);
 }
 
 export function incompleteProviderIds(config, results, filters = { format: 'all', provider: 'all' }) {

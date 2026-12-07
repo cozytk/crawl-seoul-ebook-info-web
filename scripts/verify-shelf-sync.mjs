@@ -42,6 +42,42 @@ async function add(page, books) {
   await page.locator('#shelf-titles').fill(books.join('\n'));
   await page.locator('#shelf-bulk-form button').click();
 }
+const awardUrl = 'https://www.aladin.co.kr/humanities-award/2026.aspx';
+const macList = '맥 추천 목록';
+const phoneList = '아이폰 추천 목록';
+const revisedList = '수정한 추천 목록';
+const listURL = title => 'https://example.org/books/' + encodeURIComponent(title);
+
+async function archive(page) {
+  if (!await page.locator('#list-archive').isVisible()) await page.locator('#archive-open').click();
+  return page.locator('#archive-list');
+}
+async function saveLink(page, title, previous) {
+  const list = await archive(page);
+  if (previous) await list.locator('li').filter({has:page.getByRole('link',{name:previous+' (새 창)',exact:true})}).getByRole('button',{name:'수정'}).click();
+  else await page.locator('#archive-add').click();
+  await page.locator('#archive-title').fill(title);
+  await page.locator('#archive-url').fill(listURL(title));
+  await page.locator('#archive-save').click();
+  await expect(list.getByRole('link',{name:title+' (새 창)',exact:true})).toHaveAttribute('href',listURL(title));
+  await page.locator('#archive-close').click();
+}
+async function removeLink(page, href) {
+  const list = await archive(page);
+  const item = list.locator('li').filter({has:page.locator('a[href="'+href+'"]')});
+  await item.getByRole('button',{name:'수정'}).click();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#archive-delete').click();
+  await expect(item).toHaveCount(0);
+  await page.locator('#archive-close').click();
+}
+async function checkLinks(page, titles, award) {
+  const list = await archive(page);
+  await expect(list.locator('a')).toHaveCount(titles.length + Number(award));
+  await expect(list.locator('a[href="'+awardUrl+'"]')).toHaveCount(Number(award));
+  for (const title of titles) await expect(list.getByRole('link',{name:title+' (새 창)',exact:true})).toHaveAttribute('href',listURL(title));
+  await page.locator('#archive-close').click();
+}
 async function dialog(page) {
   if (!await page.locator('#history-dialog').isVisible()) {
     if (await page.locator('#open-history').count()) await page.locator('#open-history').click();
@@ -91,6 +127,11 @@ try {
   if (!['upgrade','reopen'].includes(mode)) {
     await add(mac,[names.mac,names.shared]);
     await add(phone,[names.phone,names.shared]);
+    if (mode === 'new') {
+      await checkLinks(phone,[],true);
+      await saveLink(mac,macList);
+      await saveLink(phone,phoneList);
+    }
     code = await create(mac);
     await join(phone,code);
     if (mode === 'baseline') {
@@ -121,6 +162,21 @@ try {
     await sync(mac); await sync(phone);
     await see(phone,expected(names.mac,names.phone,names.shared,names.added));
     await mac.locator('#select-all').click();
+    if (mode === 'new') {
+      await checkLinks(phone,[macList,phoneList],true);
+      await action(mac,names.mac,'status-paused');
+      await sync(mac); await sync(phone);
+      const held = phone.locator('[data-category=paused] .shelf-book:visible');
+      await expect(held).toContainText(names.mac);
+      await phone.reload();
+      await expect(held).toContainText('보류');
+      await phone.locator('#reading-trigger').click();
+      await expect(phone.locator('#reading-filter [value=paused]')).toBeChecked();
+      await phone.locator('#reading-dialog form button').click();
+      await saveLink(phone,revisedList,phoneList);
+      await sync(phone); await sync(mac);
+      await checkLinks(mac,[macList,revisedList],true);
+    }
     await action(mac,names.mac,'status-read');
     await sync(mac); await sync(phone);
     await see(phone,expected([names.mac,'읽음'], names.phone,names.shared,names.added));
@@ -128,6 +184,10 @@ try {
     await phone.route('**/api/history-sync',r=>r.abort());
     await add(phone,[names.offline]);
     await action(mac,names.phone,'remove');
+    if (mode === 'new') {
+      await removeLink(mac,listURL(revisedList));
+      await removeLink(mac,awardUrl);
+    }
     await sync(mac);
     await phone.reload();
     await see(phone,expected([names.mac,'읽음'],names.phone,names.shared,names.added,names.offline));
@@ -138,6 +198,8 @@ try {
     await Promise.all([mac.reload(),phone.reload()]);
     await see(mac,final); await see(phone,final);
     if (mode === 'new') {
+      await checkLinks(mac,[macList],false);
+      await checkLinks(phone,[macList],false);
       // A temporary failure of the first manual request must recover within
       // the same click. All following requests use the actual sync server.
       await dialog(mac);
@@ -153,11 +215,14 @@ try {
       await dialog(phone); await phone.locator('#history-disconnect').click();
       await create(phone); await close(phone);
       await see(phone, []);
+      await checkLinks(phone,[],true);
       await add(phone,['분리된 테스트 책장']);
       await sync(phone); await sync(mac); await see(mac,final);
       await dialog(phone); await phone.locator('#history-disconnect').click();
       await join(phone,code); await close(phone);
       await see(phone,final);
+      await checkLinks(phone,[macList],false);
+      console.log('Archive edits, tombstones, code isolation and the paused shelf survived reconnect and reload.');
     }
     assert.deepEqual(errors,[]);
     console.log(mode, 'Mac Chromium and iPhone WebKit converged: 4 identical books, reading status and filters, after offline edit, deletion and reload.');

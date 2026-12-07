@@ -1,3 +1,4 @@
+import { acceptArchive, outgoingArchive } from './list-archive-local.js';
 import { createHistoryDialog } from './history-dialog.js';
 import { acceptShelf, CODE_KEY, OWNER_KEY, outgoingShelf, shelfGroupId, shelfOwner } from './shelf-local.js';
 import { emptyHistory, mergeHistory, SYNC_CODE_PATTERN } from './history-model.js';
@@ -90,7 +91,9 @@ export function mountSearchHistory(onChange) {
     const oldOwner = shelfOwner();
     const history = mergeHistory(historyFor(target), remote);
     if (oldOwner && oldOwner !== target) localStorage.setItem(HISTORY_KEY + ':' + oldOwner, JSON.stringify(readHistory()));
+    acceptArchive(target, remote.archive);
     acceptShelf(target, remote.shelf, sent);
+    window.dispatchEvent(new Event('list-archive-updated'));
     stateOwner = target;
     persist(history);
   }
@@ -147,7 +150,7 @@ export function mountSearchHistory(onChange) {
         if (delay) await wait(delay);
         if (!active()) return;
         const shelf = outgoingShelf(target, Boolean(remote?.shelf));
-        const outgoing = { ...mergeHistory(historyFor(target), remote), shelf };
+        const outgoing = { ...mergeHistory(historyFor(target), remote), shelf, archive:outgoingArchive(target) };
         try {
           remote = await exchange(currentCode, outgoing, device);
         } catch (error) {
@@ -198,7 +201,7 @@ export function mountSearchHistory(onChange) {
         }
       }
       const shelf = outgoingShelf(target, Boolean(remote.shelf));
-      const outgoing = { ...mergeHistory(historyFor(target), remote), shelf };
+      const outgoing = { ...mergeHistory(historyFor(target), remote), shelf, archive:outgoingArchive(target) };
       const updated = await exchange(value, outgoing, device);
       if (read(CODE_KEY) && read(CODE_KEY) !== value) throw Error('다른 탭에서 이미 다른 코드에 연결했어요.');
       accept(target, updated, shelf);

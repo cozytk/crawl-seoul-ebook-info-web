@@ -9,7 +9,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function validFilter(key, value) {
   return key === 'view' ? supportedViews.includes(value) : key === 'reading' &&
-    Array.isArray(value) && value.length <= 6 && value.every(v => Object.hasOwn(READING_STATES, v));
+    Array.isArray(value) && value.length <= Object.keys(READING_STATES).length && value.every(v => Object.hasOwn(READING_STATES, v));
 }
 
 export function validShelf(state) {

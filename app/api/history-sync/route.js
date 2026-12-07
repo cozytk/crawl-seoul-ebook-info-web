@@ -1,6 +1,7 @@
 import { syncHistory } from '../../../lib/history-storage.js';
 import { HISTORY_LIMIT, SYNC_CODE_PATTERN, mergeHistory } from '../../../public/history-model.js';
 
+import { validArchive } from '../../../public/list-archive-model.js';
 import { validShelf } from '../../../public/shelf-replica.js';
 
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,8 @@ async function handle(request, write) {
     const latest = Date.now() + 60_000;
     if (data.clearedAt > latest || data.entries.some(entry => entry?.at > latest)) return json({ error: 'clock' }, 400);
     if (data.shelf !== undefined && !validShelf(data.shelf)) return json({error:'invalid_shelf'},400);
-    incoming = { ...mergeHistory(data), ...(data.shelf && {shelf:data.shelf}) };
+    if (data.archive !== undefined && !validArchive(data.archive)) return json({error:'invalid_archive'},400);
+    incoming = { ...mergeHistory(data), ...(data.shelf && {shelf:data.shelf}), ...(data.archive && {archive:data.archive}) };
   }
 
   try {

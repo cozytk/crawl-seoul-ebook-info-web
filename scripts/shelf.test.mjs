@@ -81,6 +81,10 @@ test('reading and reservation states survive loading and selecting an edition fo
 test('completed books can be archived while previously unavailable books remain eligible for daily checks', () => {
   assert.equal(isReadingActive(updateReadingStatus('테오', 'read')), false);
   assert.equal(isReadingActive(updateReadingStatus('테오', 'stopped')), false);
+  const paused = updateReadingStatus('테오', 'paused');
+  assert.equal(isReadingActive(paused), false);
+  assert.deepEqual(registerTitles([], [paused]).titles, [paused]);
+  assert.equal(isReadingActive(updateReadingStatus(paused, 'planned')), true);
   const borrowed = updateReadingStatus('테오', 'borrowed');
   assert.equal(isReadingActive(borrowed), false);
   assert.deepEqual(registerTitles([], [borrowed]).titles, [borrowed]);

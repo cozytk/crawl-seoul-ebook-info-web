@@ -413,3 +413,27 @@ button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visib
   .rating-card small.rating-count { margin-top: 3px; }
   .rating-card:not(.rated) { padding-block: 4px; }
 }
+
+/* Full-width heading buttons keep the section name and count in the reading order. */
+.section-toggle {
+  appearance: none; display: flex; align-items: center; gap: 8px; width: 100%;
+  min-height: 44px; padding: 2px 1px; border: 0; border-radius: 3px; background: transparent;
+  color: inherit; font: inherit; letter-spacing: inherit; text-align: start; cursor: pointer;
+}
+.section-toggle::after {
+  content: ''; width: 7px; height: 7px; flex: none; margin: 0 4px 4px auto;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.section-toggle[aria-expanded=false]::after { transform: rotate(-45deg); margin-block: 0; }
+.section-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.section-toggle:hover { color: var(--accent-dark); }
+.section-count { font-size: 13px; font-weight: 450; color: var(--secondary); font-variant-numeric: tabular-nums; }
+.route-heading { margin: 0; font-size: 15px; color: var(--binding); }
+#recommendation .recommendation { padding-block: 0 12px; }
+.recommendation .route-place { margin: 0; font-size: clamp(20px,3vw,27px); line-height: var(--heading-leading); }
+#library-options-heading { margin: 0; }
+.holding-routes { min-width: 0; }
+.holding-route + .holding-route { margin-top: 12px; }
+.holding-route h4 { font-size: 15px; margin: 0; color: var(--binding); border-top: 1px solid var(--line); }
+.holding-route .book-rows { border-top: 0; }
+.reader-ratings:has(#ratings-content[hidden]) { grid-template-columns: minmax(0,1fr); }

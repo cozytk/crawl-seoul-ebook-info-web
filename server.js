@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { getCache } from "@vercel/functions";
 import { withEunpyeongCache } from "./lib/eunpyeong-cache.js";
 import { collectSearchPages } from "./lib/search-pagination.js";
-import { isRetryableProviderError, withProviderRetry } from "./lib/provider-retry.js";
+import { catalogueDataError, isRetryableProviderError, providerFailureKind, withProviderRetry } from "./lib/provider-retry.js";
 import { createProviderSearchStore, createSearchRouter, searchClientKey } from "./lib/search-runtime.js";
 import { parseBookSuggestions } from "./lib/book-suggestions.js";
 import { normalizeIsbn } from "./public/book-identity.js";
@@ -324,7 +324,20 @@ async function searchProvider(provider, query, { signal: parentSignal } = {}) {
   const searchURL = constructURL(provider, query);
   const timeoutController = new AbortController();
   const controller = { signal: parentSignal ? AbortSignal.any([parentSignal, timeoutController.signal]) : timeoutController.signal };
-  const timeoutId = setTimeout(() => timeoutController.abort(), PROVIDER_FETCH_TIMEOUT_MS);
+  const startedAt = Date.now();
+  const timeoutId = setTimeout(() => timeoutController.abort(
+    new DOMException(`요청 시간 초과 (${PROVIDER_FETCH_TIMEOUT_MS}ms)`, "TimeoutError")
+  ), PROVIDER_FETCH_TIMEOUT_MS);
+  const logIssue = (outcome, kind, upstreamStatus, pagesFetched) => {
+    if (process.env.VERCEL && !parentSignal?.aborted) {
+      const log = kind === "page_limit" ? console.info : console.warn;
+      log("provider_search_incomplete", {
+        providerId: provider.id, outcome, kind, durationMs: Date.now() - startedAt,
+        ...(Number.isInteger(upstreamStatus) && { upstreamStatus }),
+        ...(Number.isInteger(pagesFetched) && { pagesFetched })
+      });
+    }
+  };
 
   try {
     controller.signal.throwIfAborted();
@@ -365,6 +378,7 @@ async function searchProvider(provider, query, { signal: parentSignal } = {}) {
       result = await fetchHtmlBooks(provider, query, controller.signal);
     }
     const { response, books: parsedBooks, ...coverage } = result;
+    if (coverage.partialResults) logIssue("partial", coverage.partialReason, coverage.upstreamStatus, coverage.pagesFetched);
 
     const books = parsedBooks
       .map((book) => enrichBookForQuery(book, query))
@@ -412,13 +426,8 @@ async function searchProvider(provider, query, { signal: parentSignal } = {}) {
     };
   } catch (error) {
     const message = normalizeProviderError(error);
-    if (process.env.VERCEL && !parentSignal?.aborted) {
-      console.warn("Provider search failed", {
-        providerId: provider.id,
-        code: error.cause?.code || error.code || error.name,
-        message
-      });
-    }
+    const failureKind = timeoutController.signal.aborted ? "timeout" : providerFailureKind(error);
+    logIssue("failed", failureKind, error.statusCode);
     return {
       providerId: provider.id,
       providerName: provider.name,
@@ -432,6 +441,7 @@ async function searchProvider(provider, query, { signal: parentSignal } = {}) {
       ok: false,
       statusCode: error.statusCode || 0,
       error: message,
+      failureKind,
       ...(error.code === "EUNPYEONG_CATALOGUE_NOTICE" && { catalogueNotice: true }),
       retryable: timeoutController.signal.aborted || isRetryableProviderError(error),
       books: []
@@ -472,7 +482,7 @@ async function readProviderJSON(response, selectList, checkErrorPage) {
 }
 
 function providerDataError(message) {
-  return Object.assign(new Error(message), { retryable: true });
+  return catalogueDataError(message, true);
 }
 
 function checkEunpyeongErrorPage($) {
@@ -483,17 +493,18 @@ function checkEunpyeongErrorPage($) {
   });
 }
 
-function collectProviderSearchPages(fetchPage, signal, retryOptions = {}) {
+function collectProviderSearchPages(fetchPage, signal, { maxPages, ...retryOptions } = {}) {
   return collectSearchPages((page) => withProviderRetry(
     (attemptSignal) => fetchPage(page, attemptSignal), { ...retryOptions, signal }
-  ));
+  ), { maxPages });
 }
 
 async function fetchMillieBooks(provider, query, signal) {
+  const pageSize = 100;
   return collectProviderSearchPages(async (page, signal) => {
     const apiURL = new URL("https://live-api.millie.co.kr/v3/search/content");
     apiURL.search = new URLSearchParams({
-      keyword: query, orderBy: "accuracy", startPage: String(page), limitCount: "20",
+      keyword: query, orderBy: "accuracy", startPage: String(page), limitCount: String(pageSize),
       searchType: "isInactive", rent_yn: "N", adult_yn: "Y"
     }).toString();
     const response = await fetch(apiURL, {
@@ -503,8 +514,8 @@ async function fetchMillieBooks(provider, query, signal) {
     const list = payload.RESP_DATA.list;
     const totalResults = toFiniteNumber(payload.RESP_DATA.total);
     return { response, books: parseBooksFromMilliePayload(payload, query), totalResults, recordCount: list.length,
-      hasMore: list.length > 0 && (totalResults === null ? list.length === 20 : page * 20 < totalResults) };
-  }, signal);
+      hasMore: list.length > 0 && (totalResults === null ? list.length === pageSize : page * pageSize < totalResults) };
+  }, signal, { maxPages: 2 });
 }
 
 async function fetchSubscriptionCatalogBooks(provider, query, signal) {
@@ -567,7 +578,7 @@ async function fetchSenBooks(query, signal) {
   if (!failed.size) return result;
   const groupNames = { searchTY01: "소장형", searchTY02: "구독형", searchTY03: "오디오북" };
   const note = [...failed].map(key => groupNames[key]).join("·") + " 검색을 일부 확인하지 못했습니다.";
-  return { ...result, totalResults: null, partialResults: true, warning: [result.warning, note].filter(Boolean).join(" ") };
+  return { ...result, totalResults: null, partialResults: true, partialReason: "catalogue_group", warning: [result.warning, note].filter(Boolean).join(" ") };
 }
 
 async function fetchSeoulBooks(provider, query, signal) {
@@ -602,6 +613,10 @@ async function fetchEcoBooks(provider, query, signal) {
     checkedResults: results.reduce((sum, result) => sum + result.checkedResults, 0),
     pagesFetched: results.reduce((sum, result) => sum + result.pagesFetched, 0),
     partialResults: warnings.length > 0,
+    ...(warnings.length && {
+      partialReason: failedTypes.length ? providerFailureKind(outcomes.find(item => item.status === "rejected").reason)
+        : results.find(item => item.partialResults)?.partialReason
+    }),
     warning: warnings.join(" ") || null,
     sourceBreakdown: contentTypes.map((contentType, index) => ({
       contentType, ok: outcomes[index].status === "fulfilled", totalResults: outcomes[index].value?.totalResults ?? null
@@ -631,6 +646,10 @@ async function fetchEcoBooksForType(provider, query, signal, contentType) {
 }
 
 async function fetchHtmlBooks(provider, query, signal) {
+  // Retain a slow first read within the original deadline for these catalogues.
+  // An early transient error can still be retried within that budget.
+  const retryOptions = ["dongjak-owned", "gwanak-owned"].includes(provider.id)
+    ? { attemptTimeoutMs: PROVIDER_FETCH_TIMEOUT_MS } : undefined;
   return collectProviderSearchPages(async (page, signal) => {
     // Preserve Gangnam's EUC-KR bytes when adding pagination parameters.
     const yes24Style = provider.id === "jongno" || provider.catalogLayout === "yes24-library";
@@ -663,7 +682,7 @@ async function fetchHtmlBooks(provider, query, signal) {
     if (totalResults > 0 && !recordCount) throw providerDataError("도서관 검색 목록 구조가 변경되었습니다.");
     return { response, books, totalResults, recordCount,
       hasMore: page * pageSize < totalResults };
-  }, signal);
+  }, signal, retryOptions);
 }
 
 // The public owned catalogue exposes counts. The separate subscription

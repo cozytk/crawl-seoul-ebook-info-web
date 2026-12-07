@@ -276,3 +276,30 @@ html:has(#shelf-change:not([hidden])) { scroll-padding-top: 145px; }
 @media (max-width: 760px) {
   .shelf-rating-summary { grid-column: 1 / -1; margin-top: 6px; }
 }
+
+.shelf-lane-heading { padding-block: 0; }
+.shelf-lane-heading h3 { flex: 1; }
+.shelf-lane-heading::after { display: none; }
+.shelf-lane-heading .shelf-lane-count { font-weight: 450; }
+.shelf-rating-summary { padding-top: 0; }
+.shelf-rating-summary h5 { margin: 0; }
+
+.shelf-entry-tools { position: relative; }
+.shelf-entry-tools > details > summary { max-width: calc(100% - 112px); }
+#archive-open { position: absolute; inset: 0 0 auto auto; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+#archive-open svg { width: 15px; height: 17px; stroke: currentColor; }
+#list-archive { width: min(480px, calc(100% - 28px)); }
+#list-archive .dialog-header h2 { display: flex; align-items: baseline; gap: 8px; }
+#archive-count { color: var(--secondary); font: 500 14px/1.5 system-ui,sans-serif; }
+#archive-list { margin: 14px 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+#archive-list li { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+#archive-list a { display: block; padding-block: 12px; font-weight: 650; overflow-wrap: anywhere; }
+#archive-list a:hover { text-decoration: underline; text-underline-offset: 3px; }
+#archive-list small { display: block; margin-top: 2px; color: var(--secondary); font-size: 12px; font-weight: 450; }
+#archive-list button { min-width: 44px; }
+#archive-form h3 { margin: 15px 0 8px; }
+#archive-form label { display: block; margin: 10px 0 4px; font-size: 14px; }
+#archive-form input { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); background: var(--paper); font-size: 16px; }
+.archive-form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+#archive-delete { margin-inline-start: auto; min-width: 44px; }
+#archive-status:not(:empty), #archive-empty { margin: 12px 0; color: var(--secondary); font-size: 14px; }

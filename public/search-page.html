@@ -83,8 +83,14 @@
         <nav class="detail-nav" aria-label="이 책의 정보"><a href="#availability-start">이용 방법</a><a href="#results-title">전체 소장처</a><a href="#reader-ratings">사이트별 평점</a><a href="#q" aria-label="검색창으로 이동"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20V4m-6 6 6-6 6 6"/></svg></a></nav>
         <div id="availability-start">
         <div class="route-options">
-          <section id="recommendation" class="recommendation" aria-label="추천 이용 경로" hidden></section>
-          <section id="library-options" aria-label="도서관 이용 경로" hidden></section>
+          <section id="recommendation" aria-label="추천 이용 경로" hidden>
+            <h3 class="route-heading" id="recommendation-heading"><span id="recommendation-kind">추천 이용 경로</span><span class="section-count">1곳</span></h3>
+            <div id="recommendation-content" class="recommendation"></div>
+          </section>
+          <section id="library-options" aria-label="도서관 이용 경로" hidden>
+            <h3 id="library-options-heading">다른 소장처 비교<span class="section-count"></span></h3>
+            <div id="library-options-content"></div>
+          </section>
         </div>
         <div class="search-status">
           <div class="status-copy"><span id="status-dot" class="status-dot" aria-hidden="true"></span><p id="progress-label"></p><button id="cancel-search" class="text-button" type="button" hidden>검색 중지</button></div>
@@ -95,7 +101,7 @@
         <p id="identity-note" class="cache-note" hidden></p>
         <div id="search-warning" class="search-warning" hidden></div>
         </div>
-        <div class="results-heading"><div><h2 id="results-title" tabindex="-1">검색 결과</h2><p id="result-meta"></p></div><div class="results-actions"><a id="sam-jump" class="text-button" href="#sam-results-title" hidden>교보 SAM 보기</a><button id="share-search" class="text-button" type="button" aria-label="검색 공유 · 검색어와 필터가 담긴 링크 복사">검색 공유</button><label class="sort-label"><span class="sr-only">결과 정렬</span><select id="sort-order"><option value="relevance">관련도순</option><option value="available">이용 가능순</option></select></label></div></div>
+        <div class="results-heading"><div><h2 id="results-title" tabindex="-1"><span id="results-label">검색 결과</span></h2><p id="result-meta"></p></div><div class="results-actions"><a id="sam-jump" class="text-button" href="#sam-results-title" hidden>교보 SAM 보기</a><button id="share-search" class="text-button" type="button" aria-label="검색 공유 · 검색어와 필터가 담긴 링크 복사">검색 공유</button><label class="sort-label"><span class="sr-only">결과 정렬</span><select id="sort-order"><option value="relevance">관련도순</option><option value="available">이용 가능순</option></select></label></div></div>
 
         <div id="share-fallback" class="share-fallback" hidden><label for="share-url">검색 링크를 선택해 복사하세요.</label><input id="share-url" type="url" readonly /><button id="close-share" class="text-button" type="button">닫기</button></div>
         <div id="filter-bar" class="filter-bar">
@@ -112,18 +118,22 @@
             <span id="filter-result-count" class="filter-result-count"></span>
           </div>
         </div>
+        <div id="holdings-content">
         <div id="book-results" class="book-results"></div>
         <button id="load-more" class="button load-more" type="button" hidden></button>
+        </div>
         <section id="sam-results" class="sam-results" aria-labelledby="sam-results-title" hidden>
-          <h3 id="sam-results-title" tabindex="-1">교보 SAM 유료 옵션</h3>
+          <h3 id="sam-results-title" tabindex="-1">교보 SAM 유료 옵션<span class="section-count"></span></h3>
+          <div id="sam-content">
           <p>도서별 이용권과 가격은 교보문고에서 확인할 수 있어요.</p>
           <div id="sam-books" class="book-results"></div>
           <button id="sam-load-more" class="button load-more" type="button" hidden></button>
+          </div>
         </section>
         <p id="result-note" class="result-note" hidden>같은 제목이라도 저자와 판본이 다를 수 있습니다. 상세 도서 정보와 최신 대출·구독 상태는 각 서비스에서 확인해 주세요.</p>
         <section id="reader-ratings" class="reader-ratings" aria-labelledby="ratings-heading">
           <div class="ratings-heading"><div><h2 id="ratings-heading">사이트별 평점</h2><p id="rating-status" role="status"></p></div><button id="rating-retry" class="text-button" type="button" hidden>평점 새로 확인</button></div>
-          <div class="rating-ledger"><ul id="rating-grid" class="rating-grid"></ul><button id="rating-missing" type="button" aria-controls="rating-grid" aria-expanded="false" class="text-button" hidden></button></div>
+          <div id="ratings-content" class="rating-ledger"><ul id="rating-grid" class="rating-grid"></ul><button id="rating-missing" type="button" aria-controls="rating-grid" aria-expanded="false" class="text-button" hidden></button></div>
         </section>
       </section>
       <p id="announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>

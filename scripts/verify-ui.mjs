@@ -26,6 +26,9 @@ try {
     let scenario = "success";
     const requests = [];
     if (!live) {
+      const edition = {title:query, author:books[0].author, isbn:books[0].isbn};
+      await page.route('**/api/books/suggestions?*', route => route.fulfill({json:{books:[edition]}}));
+      await page.route('**/api/ratings?*', route => route.fulfill({json:{ratings:[]}}));
       await page.route("**/api/search/stream?*", (route) => {
         const params = new URL(route.request().url()).searchParams;
         requests.push(params);
@@ -55,8 +58,8 @@ try {
     const sources = page.getByRole('dialog', { name: /검색처/ });
     const seoulSearch = sources.getByRole('link', { name: '서울도서관 (새 창)', exact: true });
     await expect(seoulSearch).toHaveAttribute('href', /elib\.seoul\.go\.kr\/contents\/search\/content/);
-    await expect(sources.getByRole('link', { name: '서울도서관 홈에서 로그인 (새 창)', exact: true }))
-      .toHaveAttribute('href', 'https://elib.seoul.go.kr/main');
+    await expect(sources.getByRole('link', { name: '서울도서관 이용 안내 (새 창)', exact: true }))
+      .toHaveAttribute('href', 'https://lib.seoul.go.kr/rwww/html/ko/eLibHome.jsp');
     const jungguLogin = sources.getByRole('link', { name: '중구도서관 로그인 (새 창)', exact: true });
     await expect(jungguLogin).toHaveAttribute('href', 'https://ebook.junggulib.or.kr/elibrary-front/member/memberLogin.ink');
     await expect(jungguLogin).toHaveAttribute('target', '_blank');
@@ -67,13 +70,17 @@ try {
     assert.equal(await sources.evaluate((dialog) => dialog.scrollWidth > dialog.clientWidth), false, `sources overflow at ${width}`);
     await page.keyboard.press('Escape');
     await expect(sources).toBeHidden();
-    const search = async () => {
+    const search = async ({ keyword = false } = {}) => {
       await page.locator("#q").fill(query);
-      await page.locator("#search-form").evaluate((form) => form.requestSubmit());
-      await page.getByRole('button', { name: `‘${query}’ 키워드로 검색` }).click();
-      await expect(page.locator("#progress-label")).toContainText("확인 완료", { timeout: 45000 });
+      await page.locator("#search-form button[type=submit]").click();
+      const choice = keyword ? page.getByRole('button', { name: `‘${query}’ 키워드로 검색` })
+        : page.locator('.book-options button').first();
+      await choice.click();
+      await expect(page.locator('#book-results')).toHaveAttribute('aria-busy', 'false', {timeout:45000});
+      if (!live) await expect(page.locator("#progress-label")).toContainText("확인 완료");
     };
     await search();
+    if (!live) assert.equal(new URL(page.url()).searchParams.get('isbn'), books[0].isbn);
     await page.locator('#format-filters [data-format="physical"]').click();
     await expect(page.locator('.availability-row[data-format="physical"]').first()).toBeVisible();
     await expect(page.locator('#book-results .location-name').filter({ hasText: "은평뉴타운도서관" }).first()).toBeVisible();
@@ -122,6 +129,9 @@ try {
       assert.equal(requests.at(-1).get('providers'), 'eunpyeong-public');
       assert.equal(requests.at(-1).get('fresh'), '1');
       await page.locator('#reset-filters').click();
+      // Keyword results retain their single per-title list across different lending routes.
+      await search({keyword:true});
+      assert.equal(new URL(page.url()).searchParams.has('isbn'),false);
       const extra = page.locator('.more-locations').first();
       await expect(extra.locator('.availability-row')).toHaveCount(0);
       await extra.locator('summary').click();
@@ -137,7 +147,7 @@ try {
         await page.screenshot({path:'test-results/zero.png'});
       }
       const previousRequests = requests.length;
-      await page.goto(`${baseURL}/?q=${'a'.repeat(81)}`);
+      await page.goto(`${baseURL}/search?q=${'a'.repeat(81)}`);
       await expect(page.locator('#query-error')).toBeVisible();
       await expect(page.locator('#q')).toHaveAttribute('aria-invalid', 'true');
       assert.equal(requests.length, previousRequests);

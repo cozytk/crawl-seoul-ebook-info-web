@@ -33,7 +33,10 @@ for (const engine of live ? [webkit] : [chromium,webkit]) {
       await context.route('**/api/search/stream?*',r=>r.fulfill({contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(search)+'\n\n'}));
     }
     // Shelf availability and watch jobs are independent of the local rating lookup.
-    await context.route('**/api/search?*',r=>r.fulfill({json:{searchedAt:new Date().toISOString(),libraryResults:[]}}));
+    await context.route('**/api/search?*', r => {
+      if (live && new URL(r.request().frame().url()).pathname === '/search') return r.continue();
+      return r.fulfill({json:{searchedAt:new Date().toISOString(),libraryResults:[]}});
+    });
     let requests=0;
     page.on('request',r=>{if(new URL(r.url()).pathname==='/api/ratings')requests++;});
     await page.goto('/');
@@ -50,6 +53,24 @@ for (const engine of live ? [webkit] : [chromium,webkit]) {
       score: row.querySelector('.rating-score').textContent,
       counts: row.querySelector('.rating-count').textContent
     })));
+    if (live) {
+      await expect(page.locator('#book-results')).toHaveAttribute('aria-busy','false',{timeout:75000});
+      for (const control of [page.locator('.holding-route h4 button').first(), page.locator('#ratings-heading button')]) {
+        const content = page.locator('#'+await control.getAttribute('aria-controls'));
+        await control.tap();
+        await expect(content).toBeHidden();
+        await expect(control).toBeVisible();
+        await control.press('Enter');
+        await expect(content).toBeVisible();
+      }
+      await page.locator('#coverage-status').click();
+      const sources = await page.locator('.source-row').evaluateAll(rows => rows.map(row => [
+        row.querySelector('a').textContent,row.querySelector('.source-state').textContent
+      ]));
+      assert.ok(sources.length >= 42);
+      console.log('Production catalogue summary:',JSON.stringify(sources));
+      await page.locator('#close-sources').click();
+    }
     await page.locator('#save-search-title').tap();
     await page.locator('#save-search-feedback a').tap();
     const countAtReturn=requests;

@@ -40,6 +40,7 @@ test("Eunpyeong reports persistent error pages as failure, not an empty catalogu
   const result = await searchProvider(provider, "쇳돌");
   assert.equal(fetch.mock.callCount(), 2);
   assert.equal(result.catalogueNotice, true);
+  assert.equal(result.failureKind, "catalogue_notice");
   assert.equal(result.ok, false);
   assert.equal(result.searchable, false);
   assert.equal(result.retryable, true);
@@ -70,6 +71,7 @@ test("Eunpyeong retains earlier copies when a later page cannot be read", async 
   assert.deepEqual(pages, ["1", "2", "2"]);
   assert.equal(result.ok, true);
   assert.equal(result.partialResults, true);
+  assert.equal(result.partialReason, "catalogue_notice");
   assert.equal(result.checkedResults, 3);
   assert.equal(result.totalResults, 83);
   assert.equal(result.books.length, 3);
@@ -82,6 +84,7 @@ test("Eunpyeong does not retry non-transient HTTP failures", async (t) => {
   assert.equal(fetch.mock.callCount(), 1);
   assert.equal(result.ok, false);
   assert.equal(result.statusCode, 403);
+  assert.equal(result.failureKind, "http");
   assert.equal(result.retryable, false);
 });
 
