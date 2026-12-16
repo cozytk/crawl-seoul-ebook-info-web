@@ -90,7 +90,8 @@ for (const engine of [chromium, webkit]) {
     await laneButton.tap();
     await expect(ratingToggle).toHaveAttribute('aria-expanded','false');
     await ratingToggle.tap();
-    await expect(card.locator('.shelf-rating-row')).toContainText('평가 47개');
+    await expect(card.locator('.shelf-rating-row')).toContainText('(47)');
+    await expect(card.locator('.shelf-rating-row')).toHaveAttribute('aria-label',/평가 47개/);
     await expect(card.locator('.shelf-rating-row')).toBeVisible();
     assert.deepEqual(errors,[]);
     console.log(engine.name(), '390px: streamed route counts, keyboard focus, independent heading and shelf rating toggles passed.');

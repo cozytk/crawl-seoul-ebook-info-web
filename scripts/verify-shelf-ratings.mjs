@@ -83,23 +83,21 @@ for (const engine of live ? [webkit] : [chromium,webkit]) {
     }
     assert.equal(countAtReturn,1);
     const lines = await card.locator('.shelf-rating-row').evaluateAll(rows => rows.map(row => ({
-      source: row.querySelector('.shelf-rating-source').firstChild.textContent,
-      scope: row.querySelector('.shelf-rating-source small')?.textContent,
-      score: row.querySelector('.shelf-rating-score').textContent,
-      counts: row.querySelector('.shelf-rating-count').textContent
+      label:row.getAttribute('aria-label'),score:row.querySelector('.shelf-rating-score').textContent
     })));
     for (const line of lines) {
-      const result = sourceScores.find(r => r.source === line.source);
-      assert.ok(result, 'source was visible on search');
-      assert.equal(line.score, result.score);
-      assert.ok(result.counts.includes(line.counts), 'count and unit match the public source result');
-      if (['Goodreads','LibraryThing'].includes(line.source)) assert.equal(line.scope,'작품 전체');
-      else if (line.source === 'Amazon') assert.equal(line.scope,'원서 상품');
+      const result = sourceScores.find(r=>line.label.startsWith(r.source+' · '));
+      assert.ok(result,'source was visible on search');
+      const [rating,scale]=result.score.split('/').map(Number);
+      assert.equal(line.score,(rating*10/scale).toLocaleString('ko-KR',{maximumFractionDigits:1}));
+      assert.ok(line.label.includes('원점수 '+rating+' / '+scale));
+      if (['Goodreads','LibraryThing'].includes(result.source)) assert.match(line.label,/작품 전체/);
+      else if (result.source==='Amazon') assert.match(line.label,/원서 상품/);
     }
     if (!live) {
-      await expect(card.locator('[data-platform=goodreads]')).toContainText('평가 150,745개');
-      await expect(card.locator('[data-platform=librarything]')).toContainText('리뷰 129개');
-      await expect(card.locator('[data-platform=kyobo]')).toContainText('평가 수 미제공');
+      await expect(card.locator('[data-platform=goodreads]')).toHaveText('8.3(150,745)');
+      await expect(card.locator('[data-platform=librarything]')).toHaveAttribute('aria-label',/리뷰 129개/);
+      await expect(card.locator('[data-platform=kyobo]')).toHaveAttribute('aria-label',/평가 수 미제공/);
     }
     const geometry=await card.locator('.shelf-rating-row').evaluateAll(rows=>rows.every(row=>{
       const [source,score,count]=[...row.children].map(n=>n.getBoundingClientRect());

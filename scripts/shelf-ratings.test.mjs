@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { editionRatings, shelfRatingCount } from '../public/ratings.js';
+import { compactRating, editionRatings, shelfRatingCount } from '../public/ratings.js';
 import { displayEdition } from '../public/book-display.js';
 
 test('only matching edition snapshots and source-verified scopes reach a shelf card', () => {
@@ -29,4 +29,22 @@ test('missing counts, real zeroes, reviews, short comments and votes remain dist
   assert.equal(shelfRatingCount({text_review_count:0}),'리뷰 0개');
   assert.equal(shelfRatingCount({text_review_count:3,short_review_count:2}),'리뷰 3개 · 짧은평 2개');
   assert.equal(shelfRatingCount({rating_count:12000,text_review_count:1}),'평가 12,000개');
+});
+
+test('shelf shows 10-point scores, sums only typed written counts, and keeps real zeroes', () => {
+  const format = data => compactRating({rating:9.7,rating_scale:10,...data});
+  assert.deepEqual(format({rating_count:41}),{score:'9.7',number:'41',evidence:'평가 41개'});
+  assert.deepEqual(format({rating:4,rating_scale:5,rating_count:3951}),{score:'8',number:'3,951',evidence:'평가 3,951개'});
+  assert.equal(format({rating:4.14,rating_scale:5}).score,'8.3');
+  assert.equal(format({rating:8.25}).score,'8.3');
+  assert.equal(format({rating:0}).score,'0');
+  assert.equal(format({rating:5,rating_scale:5}).score,'10');
+  assert.equal(format({text_review_count:41,short_review_count:5,rating_count:400}).number,'46');
+  assert.equal(format({text_review_count:36,short_review_count:1}).number,'37');
+  assert.equal(format({text_review_count:0,short_review_count:0}).number,'0');
+  assert.equal(format({short_review_count:5}).evidence,'짧은평 5개');
+  assert.equal(format({rating_count:0}).number,'0');
+  assert.equal(format({text_review_count:7}).evidence,'리뷰 7개');
+  for (const unknown of [{},{rating_count:-1},{review_count:100},{rating_count:null},{text_review_count:0.1}])
+    assert.equal(format(unknown).number,'');
 });

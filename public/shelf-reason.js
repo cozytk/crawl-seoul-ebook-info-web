@@ -90,7 +90,8 @@ dialog.addEventListener('close', () => {
   // Shelf updates can replace the trigger while this dialog is open.
   const trigger = old.trigger.isConnected ? old.trigger : [...document.querySelectorAll('.shelf-book')]
     .find(row => row.dataset.bookKey === old.before.key && row.getClientRects().length)?.querySelector('[data-action="reason"]');
-  (trigger || byId('shelf-title')).focus({ preventScroll:true });
+  const focus = trigger?.getClientRects().length ? trigger : trigger?.closest('.shelf-book')?.querySelector('summary');
+  (focus || byId('shelf-title')).focus({ preventScroll:true });
 });
 
 export function readReasons() {
@@ -99,18 +100,18 @@ export function readReasons() {
   catch { return new Map(); }
 }
 
-export function reasonButton(key, name, text, owner) {
+export function reasonButton(key, name, text, owner, inMenu = false) {
   const button = document.createElement('button');
   const label = document.createElement('span');
-  label.textContent = text || '메모';
+  button.title = text ? (inMenu ? '메모 수정' : '담은 이유 전체 보기 및 수정') : '담은 이유 적기';
+  label.textContent = inMenu ? button.title : text;
   button.type = 'button';
-  button.className = text ? 'book-reason' : 'add-reason';
-  button.dataset.action = 'reason';
-  button.title = text ? '담은 이유 전체 보기 및 수정' : '담은 이유 적기';
+  button.className = inMenu ? 'add-reason' : 'book-reason';
+  button.dataset.action = inMenu && text ? 'edit-reason' : 'reason';
   button.setAttribute('aria-label', name + ' · ' + (text ? button.title : '메모 · 담은 이유 적기'));
   button.setAttribute('aria-haspopup','dialog');
   button.setAttribute('aria-controls',dialog.id);
-  if (text) {
+  if (!inMenu) {
     label.id = 'reason-' + (++serial);
     button.setAttribute('aria-describedby',label.id);
   }

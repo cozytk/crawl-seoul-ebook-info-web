@@ -1,5 +1,6 @@
 // A common drawing grid. Labels and state belong to the native control.
 const paths = {
+  more: 'M5 12h.3m6.6 0h.3m6.6 0h.3',
   add: 'M5 12h14M12 5v14',
   close: 'M6 6l12 12M6 18 18 6',
   next: 'M4 12h15m-6-6 6 6-6 6',

@@ -365,10 +365,6 @@ async function lookup(book, fresh) {
   }
 }
 
-const routeActions = {
-  read: '공식 사이트에서 보기', visit: '소장처 보기', mutual: '상호대차 확인', reserve: '예약 확인', sam: 'SAM 이용권 확인'
-};
-
 function describe(result) {
   if (result.entry) {
     const { book, provider, route } = result.entry;
@@ -392,12 +388,13 @@ function textLink(label, href, action) {
   return link;
 }
 
-function bookManagement(book, name) {
+function bookManagement(book, name, links, detail) {
   const menu = element('details', 'shelf-book-management');
   const current = readingStatus(book);
-  const summary = element('summary', 'shelf-status-trigger', READING_STATES[current]);
+  const summary = element('summary', 'shelf-status-trigger');
+  summary.append(element('span','sr-only',READING_STATES[current]),icon('more'));
   summary.dataset.action = 'reading-status';
-  summary.setAttribute('aria-label', `${name} 독서 상태, ${READING_STATES[current]}`);
+  summary.setAttribute('aria-label', `${name} 더보기, 독서 상태 ${READING_STATES[current]}`);
   const panel = element('div', 'shelf-book-menu');
   // A floating list above a narrow row can leave half-covered controls tappable.
   // Keep the native desktop disclosure but present the same buttons modally on phones.
@@ -411,14 +408,14 @@ function bookManagement(book, name) {
     if (sheet?.open) return;
     summary.setAttribute('aria-haspopup', 'dialog');
     sheet = element('dialog', 'status-sheet');
-    sheet.setAttribute('aria-label', name + ' 독서 상태 변경');
+    sheet.setAttribute('aria-label', name + ' 책 관리');
     const header = element('div', 'dialog-header');
     const dismiss = element('button', 'icon-button');
     dismiss.type = 'button';
-    dismiss.setAttribute('aria-label', '독서 상태 변경 닫기');
+    dismiss.setAttribute('aria-label', '책 관리 닫기');
     dismiss.append(icon('close'));
     dismiss.addEventListener('click', closeMenu);
-    header.append(element('h2', '', '독서 상태 변경'), dismiss);
+    header.append(element('h2', '', '책 관리'), dismiss);
     sheet.append(header, element('p', 'sheet-book', name), panel);
     menu.append(sheet);
     sheet.addEventListener('click', event => {
@@ -429,6 +426,8 @@ function bookManagement(book, name) {
     panel.querySelector('[aria-pressed=true]')?.focus({ preventScroll:true });
   }
   if (mobile.matches) summary.setAttribute('aria-haspopup', 'dialog');
+  panel.append(detail,links,element('p','status-caption','독서 상태'));
+  links.addEventListener('click', () => closeMenu(), {capture:true});
   panel.setAttribute('role', 'group');
   panel.setAttribute('aria-label', '독서 상태 변경');
   for (const [value, label] of Object.entries(READING_STATES)) {
@@ -497,7 +496,6 @@ function renderBook(book, showPaid) {
   row.dataset.bookKey = key;
   const saved = results.get(key);
   const result = showPaid ? { ...saved, entry: saved.paid } : saved;
-  const canManage = !showPaid || saved.category === 'sam';
   const checksAvailability = isReadingActive(book);
   const waiting = queue.has(key) || running.has(key);
   const sourceBook = result?.entry?.book || saved?.paid?.book;
@@ -519,67 +517,77 @@ function renderBook(book, showPaid) {
   cover.setAttribute('aria-hidden', 'true');
   cover.append(jacket(title, coverURL(book, sourceBook), 'shelf-cover'));
   row.append(cover, info);
-  const pending = pauseUntil > Date.now() ? '잠시 후 다시 확인해요.' : '이용 상태 확인 중…';
-  const description = result ? describe(result) : pending;
-  if (checksAvailability) info.append(element('p', 'book-access', waiting && result ? `${description} · 다시 확인 중` : description));
-  if (checksAvailability && result?.searchedAt) {
-    const time = element('time', '', `${formatCheckedAt(result.searchedAt)} ${result.background ? '자동 확인' : '확인'}`);
-    time.dateTime = result.searchedAt;
-    const stamp = element('p', 'book-stamp');
-    stamp.append(time);
-    info.append(stamp);
-  }
-  if (checksAvailability && canManage && !waiting) {
-    if (result?.refreshFailed) info.append(element('p', 'book-stamp', '새로 확인하지 못해 이전 결과를 표시해요.'));
-    else if (result?.incomplete && result.entry) info.append(element('p', 'book-stamp', '일부 검색처는 확인하지 못했어요.'));
-  }
-  const actions = element('div', 'shelf-book-actions');
+  const pending = pauseUntil > Date.now() ? '잠시 후 다시 확인' : '확인 중…';
   const links = element('div', 'shelf-book-links');
-  if (checksAvailability && result?.entry) {
-    const { book, provider, route } = result.entry;
-    try {
-      const url = new URL(book.detailURL || provider.searchURL);
-      if (['http:', 'https:'].includes(url.protocol)) {
-        const label = provider.providerId === 'millie' ? '밀리에서 읽기' : routeActions[route];
-        const link = textLink(label, url.href, route);
-        link.setAttribute('aria-label', `${title} ${label} (새 창)`);
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.append(icon('external'));
-        links.append(link);
-      }
-    } catch { /* Full search is still available below. */ }
-  }
-  const search = textLink('소장처 비교', bookURL(book, sourceBook));
-  const name = author ? `${title} · ${author}` : title;
-  search.setAttribute('aria-label', `${name} 소장처 비교`);
+  const actions = element('div', 'shelf-book-actions');
+  const name = author ? title + ' · ' + author : title;
+  const status = readingStatus(book);
+  const short = {read:'읽기',visit:'소장처',mutual:'상호대차',reserve:'예약',sam:'이용권'};
+  const detailsBox = element('div','shelf-more-info');
+  const incomplete = result?.incomplete || result?.refreshFailed;
+  if (checksAvailability) {
+    const entry = result?.entry;
+    const access = element('p','book-access');
+    let label = pending;
+    if (entry) {
+      const { provider, book:copy, route } = entry;
+      label = provider.providerId === 'millie' ? '밀리' : copy.localLibraryName || provider.providerName;
+      if (route === 'sam') label += ' · 유료';
+      else if (provider.isExternalProvider) label += ' · 구독 필요';
+      try {
+        const url = new URL(copy.detailURL || provider.searchURL);
+        if (['http:', 'https:'].includes(url.protocol)) {
+          const link = textLink(short[route] || '보기', url.href, route);
+          link.setAttribute('aria-label', title+' '+label+' '+link.textContent+' (새 창)');
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.append(icon('external'));
+          actions.append(link);
+        }
+      } catch { /* A title always leads to the full search. */ }
+    } else if (!waiting) {
+      label = incomplete || !result ? '확인 필요' : result.identityUnverified ? '판본 확인 필요'
+        : result.matched ? '대출·예약 불가' : '일치하는 책 없음';
+    }
+    if (status !== 'planned') label = READING_STATES[status]+' · '+label;
+    access.append(element('span','location-label',label));
+    if (waiting && entry) access.append(element('span','check-signal','갱신 중'));
+    else if (result?.refreshFailed || (entry && incomplete))
+      access.append(element('span','check-signal',result.refreshFailed ? '이전 결과' : '일부 미확인'));
+    info.append(access);
+    if (result) detailsBox.append(element('p','',describe(result)));
+    if (result?.searchedAt) {
+      const time = element('time','book-stamp',formatCheckedAt(result.searchedAt)+(result.background ? ' 자동 확인' : ' 확인'));
+      time.dateTime = result.searchedAt;
+      detailsBox.append(time);
+    }
+    if (incomplete && !waiting) {
+      detailsBox.append(element('p','check-signal',result.refreshFailed ? '새로 확인하지 못해 이전 결과를 표시해요.' : '일부 검색처가 응답하지 않았어요.'));
+      const retry = element('button','text-button','다시 확인');
+      retry.type = 'button';
+      retry.dataset.action = 'retry';
+      retry.prepend(icon('refresh'));
+      retry.addEventListener('click', () => enqueue([book], true));
+      links.append(retry);
+    }
+  } else info.append(element('p','book-access',READING_STATES[status]));
+
+  const search = textLink('소장처 비교',titleLink.href);
+  search.setAttribute('aria-label',name+' 소장처 비교');
   links.append(search);
   const ratings = editionRatings(savedRatingRecords,displayEdition(book,sourceBook));
-  if (canManage) {
-    const ratingLink = textLink(ratings.length ? '평점 상세' : '평점 보기', titleLink.href+'#reader-ratings');
-    ratingLink.dataset.action = 'ratings';
-    ratingLink.setAttribute('aria-label',name+' '+ratingLink.textContent);
-    links.append(ratingLink);
-  }
-  if (checksAvailability && canManage && (result?.incomplete || result?.refreshFailed) && !waiting) {
-    const retry = element('button', 'text-button', '다시 확인');
-    retry.prepend(icon('refresh'));
-    retry.type = 'button';
-    retry.dataset.action = 'retry';
-    retry.addEventListener('click', () => enqueue([book], true));
-    links.append(retry);
-  }
-  actions.append(links);
+  const ratingURL = titleLink.href+'#reader-ratings';
+  if (ratings.length) detailsBox.append(element('p','score-key','10점 환산 · 괄호에는 리뷰와 짧은평의 합을, 둘 다 없으면 평가 수를 표시해요.'));
+  const ratingLink = textLink(ratings.length ? '평점 상세' : '평점 보기',ratingURL);
+  ratingLink.dataset.action = ratings.length ? 'rating-detail' : 'ratings';
+  ratingLink.setAttribute('aria-label',name+' '+ratingLink.textContent);
+  links.append(ratingLink);
   const reason = reasons.get(key)?.text;
-  if (canManage) {
-    const tools = element('div','shelf-book-tools');
-    tools.append(bookManagement(book, name));
-    if (!reason) tools.append(reasonButton(key, name, '', displayedScope));
-    actions.append(tools);
-  }
+  links.prepend(reasonButton(key, name, reason, displayedScope, true));
+  actions.append(bookManagement(book, name, links, detailsBox));
   row.append(actions);
   if (reason) row.append(reasonButton(key, name, reason, displayedScope));
-  if (ratings.length) row.append(shelfRatingSummary(ratings, key));
+  if (ratings.length) row.append(shelfRatingSummary(ratings, key, name, ratingURL));
   return row;
 }
 
@@ -592,7 +600,9 @@ function updateRatingAction() {
   // In a mixed view close the remaining open rows first.
   const anyOpen = toggles.some(t => t.getAttribute('aria-expanded') === 'true');
   allRatings.dataset.next = anyOpen ? 'close' : 'open';
-  allRatings.querySelector('span').textContent = anyOpen ? '평점 모두 접기' : '평점 모두 펼치기';
+  const label = anyOpen ? '평점 모두 접기' : '평점 모두 펼치기';
+  allRatings.setAttribute('aria-label', label);
+  allRatings.querySelector('span').textContent = label;
 }
 allRatings.addEventListener('click', () => {
   setDisclosureGroup(shelfRatingViews, ratingToggles(), allRatings.dataset.next === 'open');
@@ -671,12 +681,14 @@ function render() {
       : count ? `${finished}권 조회 완료 · ${count}권 확인 필요` : keys.length ? `${finished}권 조회 완료` : '';
   const progress = $('#shelf-progress');
   if (progress.textContent !== message) progress.textContent = message;
+  progress.classList.toggle('sr-only', !checking && !count);
   const active = document.activeElement;
   const focusedBook = active?.closest('.shelf-book')?.dataset.bookKey;
   const focusedCategory = active?.closest('[data-category]')?.dataset.category;
   const focusedAction = active?.dataset.action;
   const openMenu = document.querySelector('.shelf-book-management[open]');
   const openBook = openMenu?.closest('.shelf-book')?.dataset.bookKey;
+  const openCategory = openMenu?.closest('[data-category]')?.dataset.category;
   let replacement;
   for (const lane of lanes) {
     const category = lane.dataset.category;
@@ -700,14 +712,14 @@ function render() {
     if (items.length) {
       const rows = items.map(book => renderBook(book, showPaid));
       list.replaceChildren(...rows);
-      if (!lane.hidden && openBook) {
+      if (!lane.hidden && openBook && category === openCategory) {
         const replacementMenu = rows.find(row => row.dataset.bookKey === openBook)?.querySelector('.shelf-book-management');
         if (replacementMenu) replacementMenu.open = true;
       }
       const focusedRow = rows.find(row => row.dataset.bookKey === focusedBook);
       if (!lane.hidden && !list.parentElement.hidden && focusedRow && (!replacement || focusedCategory === category)) replacement = (
         [...focusedRow.querySelectorAll('[data-action]')].find((action) => action.dataset.action === focusedAction) ||
-        focusedRow.querySelector('[data-action="search"]')
+        focusedRow.querySelector('[data-action="title"]')
       );
     } else {
       list.replaceChildren();
@@ -717,8 +729,9 @@ function render() {
   const watches = activeSelection.map(watchState);
   const watched = watches.filter(state => state.id && !state.error).length;
   const failures = watches.filter(state => state.error).length;
-  $('#watch-status').textContent = [watched ? `하루 한 번 자동 확인 · ${watched}권` : '',
-    failures ? `자동 확인 연결 대기 · ${failures}권` : ''
+  $('#watch-status').classList.toggle('sr-only', !failures);
+  $('#watch-status').textContent = [watched ? `자동 확인 ${watched}권` : '',
+    failures ? `자동 확인 대기 ${failures}권` : ''
   ].filter(Boolean).join(' ／ ');
   if (replacement) replacement.focus({ preventScroll: true });
   else if (focusedAction === 'reading-status') (mobile.matches ? readingTrigger : readingOptions[0]).focus({ preventScroll: true });

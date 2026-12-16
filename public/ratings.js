@@ -234,37 +234,60 @@ const favicons = {
   "librarything": "librarything.ico"
 };
 
-export function shelfRatingSummary(rows, bookKey) {
+// Keep each source's scale and evidence in the cache. Only the shelf is normalized.
+export function compactRating(row) {
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  const { rating, rating_scale:scale, rating_count:total, text_review_count:reviews, short_review_count:short } = row;
+  const parts = [reviews, short].filter(count);
+  const sum = parts.reduce((a,b) => a+b,0);
+  const value = parts.length ? sum : total;
+  const label = parts.length === 2 ? '리뷰와 짧은평 합계' : count(reviews) ? '리뷰' : count(short) ? '짧은평' : '평가';
+  const score = Number((rating * 10 / scale).toFixed(8)).toLocaleString('ko-KR',{maximumFractionDigits:1});
+  const number = count(value) ? value.toLocaleString('ko-KR') : '';
+  return { score, number, evidence:number ? label+' '+number+'개' : '평가 수 미제공' };
+}
+
+export function shelfRatingSummary(rows, bookKey, name, href) {
   if (!rows.length) return null;
   const section = node('div','','shelf-rating-summary');
-  const heading = node('h5','조회한 평점');
-  section.append(heading);
+  const heading = node('h5','');
   const list = node('ul','','shelf-rating-list');
+  const link = node('a','','score-link');
+  link.href = href;
+  link.dataset.action = 'ratings';
+  const labels = [];
   for (const row of rows) {
     const item = node('li','','shelf-rating-row');
     item.dataset.platform = row.platform;
-    const source = node('span',sites[row.platform],'shelf-rating-source');
-    source.title = sites[row.platform];
+    const source = node('span','','shelf-rating-source');
     const logo = document.createElement('img');
     logo.alt = '';
-    logo.width = logo.height = 18;
+    logo.width = logo.height = 16;
     logo.referrerPolicy = 'no-referrer';
-    logo.addEventListener('error', () => logo.remove(), {once:true});
+    logo.addEventListener('error', () => source.textContent = sites[row.platform].slice(0,2), {once:true});
     logo.src = '/rating-icons/' + favicons[row.platform];
     source.append(logo);
-    if (row.comparison_scope !== 'edition') source.append(node('small',
-      row.comparison_scope === 'work' ? '작품 전체' : '원서 상품'));
-    const score = node('strong',row.rating.toLocaleString('ko-KR',{maximumFractionDigits:3}),'shelf-rating-score');
-    score.append(node('small',' / '+row.rating_scale));
-    const counts = node('span',shelfRatingCount(row),'shelf-rating-count');
-    if (row.previous) counts.append(node('small','이전 조회'));
-    item.append(source,score,counts);
+    const { score, number, evidence } = compactRating(row);
+    if (number.length >= 6) list.classList.add('large-counts');
+    if (number.length >= 9) list.classList.add('millions');
+    const scope = row.comparison_scope === 'edition' ? '선택 판본' : row.comparison_scope === 'work' ? '작품 전체' : '원서 상품';
+    const original = row.rating+' / '+row.rating_scale;
+    const label = [sites[row.platform],scope,'10점 기준 '+score,evidence,'원점수 '+original,
+      shelfRatingCount(row),row.previous && '이전 조회'].filter(Boolean);
+    const description = [...new Set(label)].join(' · ');
+    labels.push(description);
+    item.title = description;
+    item.setAttribute('aria-label',description);
+    if (row.previous) item.classList.add('previous-score');
+    item.append(source,node('strong',score,'shelf-rating-score'),node('span',number ? '('+number+')' : '','shelf-rating-count'));
     list.append(item);
   }
-  section.append(list);
-  const count = node('span', rows.length + '곳', 'section-count');
-  const toggle = sectionToggle(heading, list, { count, state:shelfRatingViews, key: bookKey });
+  link.setAttribute('aria-label',name+' 평점 상세. '+labels.join('. '));
+  link.append(list);
+  section.append(link,heading);
+  const toggle = sectionToggle(heading, list, { state:shelfRatingViews, key:bookKey });
   toggle.dataset.action = 'toggle-ratings';
+  toggle.setAttribute('aria-label',name+' 평점 '+rows.length+'곳');
   return section;
 }
 

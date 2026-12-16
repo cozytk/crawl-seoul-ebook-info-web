@@ -116,6 +116,7 @@ async function see(page, entries) {
 }
 const noteFor = (page, name) => page.locator('.shelf-book[data-title="'+name+'"]:visible [data-action=reason]').first();
 async function reason(page, name, text) {
+  if (!await noteFor(page,name).isVisible()) await page.locator('.shelf-book[data-title="'+name+'"]:visible summary').first().click();
   await noteFor(page,name).click();
   if (text) {
     await page.locator('#reason-input').fill(text);
@@ -124,7 +125,7 @@ async function reason(page, name, text) {
   } else {
     await page.locator('#reason-delete').click();
     await page.locator('#reason-erase').click();
-    await expect(noteFor(page,name)).toHaveText('메모');
+    await expect(noteFor(page,name)).toHaveText('담은 이유 적기');
   }
 }
 async function action(page, title, operation) {
@@ -227,7 +228,7 @@ try {
       for (const device of [mac,phone]) {
         await expect(noteFor(device,names.mac)).toHaveText('오프라인에서 수정');
         await expect(noteFor(device,names.offline)).toHaveText('오늘 읽기');
-        await expect(noteFor(device,names.shared)).toHaveText('메모');
+        await expect(noteFor(device,names.shared)).toHaveText('담은 이유 적기');
       }
       console.log('Notes survived initial link, concurrent reading changes, offline addition, deletion and replay.');
       // A temporary failure of the first manual request must recover within
@@ -254,7 +255,7 @@ try {
       await see(phone,final);
       await checkLinks(phone,[macList],false);
       await expect(noteFor(phone,names.mac)).toHaveText('오프라인에서 수정');
-      await expect(noteFor(phone,names.shared)).toHaveText('메모');
+      await expect(noteFor(phone,names.shared)).toHaveText('담은 이유 적기');
       console.log('Archive edits, tombstones, code isolation and the paused shelf survived reconnect and reload.');
     }
     assert.deepEqual(errors,[]);

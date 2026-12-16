@@ -18,7 +18,7 @@
     <link rel="stylesheet" href="/shelf.css" />
     <link rel="stylesheet" href="/bookway.css" />
   </head>
-  <body>
+  <body class="reader-shelf">
     <a class="skip-link" href="#shelf-title">책 등록으로 건너뛰기</a>
     <header class="site-header">
       <div class="header-inner">
@@ -36,7 +36,7 @@
     <p id="connection" role="status"></p>
     <main class="main-shell shelf-shell" id="shelf-top">
       <div class="catalog-opening"><div class="opening-copy"><div class="shelf-intro">
-        <div class="shelf-title-line"><h1>내 책장</h1><button type="button" id="recent-toggle" aria-expanded="false" aria-controls="book-exhibit"><span class="recent-covers" aria-hidden="true"></span>최근 담은 책</button></div>
+        <div class="shelf-title-line"><h1>내 책장</h1></div>
         <p>읽고 싶은 책을 담아 두면 빌릴 곳을 찾아요.</p>
       </div>
       <section class="shelf-entry" aria-label="책 등록">
@@ -52,6 +52,7 @@
         <div id="book-picker" class="book-picker" hidden></div>
 
         <div class="shelf-entry-tools">
+        <button type="button" id="recent-toggle" aria-expanded="false" aria-controls="book-exhibit"><span class="recent-covers" aria-hidden="true"></span>최근 담은 책</button>
         <details id="shelf-bulk">
           <summary>여러 권 담기</summary>
           <form id="shelf-bulk-form">
@@ -72,7 +73,8 @@
       </div>
       <section class="catalog-list" aria-labelledby="shelf-results">
         <div class="shelf-results-heading">
-          <div><h2 id="shelf-results"><a href="#shelf-top" title="책장 맨 위로">담아 둔 책 <span id="shelf-count"></span></a></h2></div>
+          <div><h2 id="shelf-results"><a href="#shelf-top" title="책장 맨 위로">내 책장 <span id="shelf-count"></span></a></h2></div>
+          <button id="toggle-all-ratings" type="button" title="10점 환산 · 괄호는 리뷰와 짧은평의 합계 또는 평가 수" hidden><span>평점 모두 접기</span></button>
           <button id="reading-trigger" type="button" aria-haspopup="dialog" aria-controls="reading-dialog">읽을 예정</button>
           <button aria-label="전체 새로 확인" id="shelf-refresh" class="button shelf-refresh" type="button" disabled><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg><span>전체 새로 확인</span></button>
           <div id="shelf-change" hidden>
@@ -108,7 +110,7 @@
         </nav>
         <div class="shelf-display-tools">
           <div><p id="shelf-progress" role="status"></p><p id="watch-status" class="watch-status" role="status"></p></div>
-          <button id="toggle-all-ratings" type="button" hidden><span>평점 모두 접기</span></button>
+
         </div>
         </aside><div class="shelf-sections">
         <p id="filter-empty" class="shelf-empty" hidden><span id="filter-empty-message">이 상태에 해당하는 책이 없습니다.</span> <button type="button" class="text-button" id="show-all-books">전체 보기</button></p>
@@ -213,7 +215,7 @@
         <label class="sr-only" for="reason-input">담은 이유</label>
         <textarea id="reason-input" rows="5" placeholder="이 책을 읽고 싶은 이유를 남겨 보세요." autofocus
           autocomplete="off" spellcheck="false" aria-describedby="reason-tip reason-count"></textarea>
-        <div class="reason-caption"><p id="reason-tip">책장에 두 줄까지 보여요.</p><span id="reason-count"></span></div>
+        <div class="reason-caption"><p id="reason-tip">책장에는 한 줄로 보여요.</p><span id="reason-count"></span></div>
         <p role="alert" id="reason-error"></p>
         <div id="reason-actions">
           <button class="text-button" type="button" id="reason-delete">메모 삭제</button>
