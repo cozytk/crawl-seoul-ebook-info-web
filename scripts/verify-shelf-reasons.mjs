@@ -41,7 +41,11 @@ for (const engine of [chromium, webkit]) {
         if (u.pathname.startsWith('/rating-icons/')) await iconsReady;
         if (u.pathname==='/api/search') {
           availabilityRequests++;
-          return r.fulfill({json:{searchedAt:new Date().toISOString(),libraryResults:[]}});
+          const libraryResults = width === 390 ? ['millie','kyobo-sam'].map(providerId=>({
+            providerId,providerName:providerId,ok:true,searchable:true,isExternalProvider:true,
+            books:[{...books[0],decision:{state:'borrow_now'},detailURL:'https://example.org/book'}]
+          })) : [];
+          return r.fulfill({json:{searchedAt:new Date().toISOString(),libraryResults}});
         }
         if (u.pathname.startsWith('/api/')) return r.fulfill({json:{}});
         return r.continue();
@@ -115,6 +119,14 @@ for (const engine of [chromium, webkit]) {
       const toggle=first.locator('[data-action=toggle-ratings]');
       await toggle.click();
       await expect(list).toBeHidden();
+      if (width===390) {
+        const duplicate=$('.shelf-sam .shelf-rating-list');
+        await expect(duplicate).toHaveCount(1);
+        await expect(duplicate).toBeHidden();
+        await $('[data-view=available]').click();
+        await expect(all).toHaveText('평점 모두 펼치기');
+        await $('[data-view=all]').click();
+      }
       await expect(all).toHaveText('평점 모두 접기');
       await all.focus();await page.keyboard.press('Space');
       await expect(all).toHaveText('평점 모두 펼치기');
@@ -128,7 +140,7 @@ for (const engine of [chromium, webkit]) {
       await entry.click();await saveText('읽고 또 읽기');
       await expect(list).toBeHidden();
       await all.click();
-      await expect($('.shelf-rating-list:visible')).toHaveCount(2);
+      await expect($('.shelf-rating-list:visible')).toHaveCount(width===390 ? 3 : 2);
       assert.equal(before,availabilityRequests,'toggling issued an availability request');
       await entry.click();await $('#reason-delete').click();await $('#reason-keep').click();
       await page.keyboard.press('Escape');

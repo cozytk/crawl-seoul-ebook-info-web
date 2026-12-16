@@ -234,7 +234,7 @@ const favicons = {
   "librarything": "librarything.ico"
 };
 
-export function shelfRatingSummary(rows, bookKey, paid) {
+export function shelfRatingSummary(rows, bookKey) {
   if (!rows.length) return null;
   const section = node('div','','shelf-rating-summary');
   const heading = node('h5','조회한 평점');
@@ -263,7 +263,7 @@ export function shelfRatingSummary(rows, bookKey, paid) {
   }
   section.append(list);
   const count = node('span', rows.length + '곳', 'section-count');
-  const toggle = sectionToggle(heading, list, { count, state:shelfRatingViews, key: 'shelf-rating:' + (paid ? 'sam:' : '') + bookKey });
+  const toggle = sectionToggle(heading, list, { count, state:shelfRatingViews, key: bookKey });
   toggle.dataset.action = 'toggle-ratings';
   return section;
 }

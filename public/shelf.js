@@ -1,6 +1,6 @@
 import { icon, mountPageControls } from './controls.js';
 import { readReasons, reasonButton } from './shelf-reason.js';
-import { sectionToggle, setDisclosureGroup } from './disclosure.js';
+import { sectionToggle, setDisclosure, setDisclosureGroup } from './disclosure.js';
 import { mountSearchHistory } from './search-history.js';
 import { loadFilters, saveFilter, OWNER_KEY, scopeKey, shelfOwner } from './shelf-local.js';
 import { editionRatings, mountSavedRatings, shelfRatingSummary, shelfRatingViews } from './ratings.js';
@@ -579,7 +579,7 @@ function renderBook(book, showPaid) {
   }
   row.append(actions);
   if (reason) row.append(reasonButton(key, name, reason, displayedScope));
-  if (ratings.length) row.append(shelfRatingSummary(ratings, key, showPaid));
+  if (ratings.length) row.append(shelfRatingSummary(ratings, key));
   return row;
 }
 
@@ -587,7 +587,7 @@ const allRatings = $('#toggle-all-ratings');
 allRatings.append(icon('fold'));
 const ratingToggles = () => document.querySelectorAll('.shelf-rating-summary .section-toggle');
 function updateRatingAction() {
-  const toggles = [...ratingToggles()];
+  const toggles = [...ratingToggles()].filter(t => !t.closest('.shelf-lane[hidden]'));
   allRatings.hidden = !toggles.length;
   // In a mixed view close the remaining open rows first.
   const anyOpen = toggles.some(t => t.getAttribute('aria-expanded') === 'true');
@@ -599,7 +599,15 @@ allRatings.addEventListener('click', () => {
   updateRatingAction();
 });
 $('.shelf-sections').addEventListener('click', event => {
-  if (event.target.closest('[data-action=toggle-ratings]')) updateRatingAction();
+  const toggle = event.target.closest('[data-action=toggle-ratings]');
+  if (!toggle) return;
+  // One edition can appear in both the regular results and the SAM lane.
+  const key = toggle.closest('.shelf-book').dataset.bookKey;
+  for (const other of ratingToggles()) {
+    if (other !== toggle && other.closest('.shelf-book').dataset.bookKey === key)
+      setDisclosure(other, toggle.getAttribute('aria-expanded') === 'true');
+  }
+  updateRatingAction();
 });
 
 function render() {

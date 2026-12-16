@@ -5,10 +5,11 @@ const localState = { expanded:true, choices:new Map() };
 export function setDisclosureGroup(state, toggles, expanded) {
   state.expanded = expanded;
   state.choices.clear();
-  for (const button of toggles) {
-    document.getElementById(button.getAttribute('aria-controls')).hidden = !expanded;
-    button.setAttribute('aria-expanded', String(expanded));
-  }
+  for (const button of toggles) setDisclosure(button, expanded);
+}
+export function setDisclosure(button, expanded) {
+  document.getElementById(button.getAttribute('aria-controls')).hidden = !expanded;
+  button.setAttribute('aria-expanded', String(expanded));
 }
 let nextBody = 0;
 
