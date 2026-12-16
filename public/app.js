@@ -1,6 +1,7 @@
+import { icon, mountPageControls } from './controls.js';
 import { sectionToggle } from './disclosure.js';
 import { coverURL, displayBooks } from './book-display.js';
-import { showRatings } from './ratings.js';
+import { showRatings, cancelRatings } from './ratings.js';
 import { syncWatch, pruneWatches, watchState } from './shelf-watch.js';
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, compareEntries, isSam, previewEntries, sourceIssues, sourceStatusLabel, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
 import { classifyTitle, loadShelf, registerTitles, routeFor, saveShelf } from './shelf-model.js';
@@ -9,6 +10,7 @@ import { bookIdentity, normalizeBookSelection, titleKey } from './book-identity.
 import { mountSearchHistory } from './search-history.js';
 import { mountBookPicker } from './book-picker.js';
 
+mountPageControls();
 const $ = selector => document.querySelector(selector);
 for (const [heading, body] of [
   ['#recommendation-heading', '#recommendation-content'], ['#library-options-heading', '#library-options-content'],
@@ -154,7 +156,7 @@ $('#share-search').addEventListener('click', async () => {
     await navigator.clipboard.writeText(url);
     announce('검색어와 필터가 담긴 링크를 복사했습니다.');
     $('#share-search').textContent = '복사 완료';
-    setTimeout(() => { $('#share-search').textContent = '검색 공유'; }, 2000);
+    setTimeout(() => { $('#share-search').replaceChildren(icon('share'), '검색 공유'); }, 2000);
   } catch {
     $('#share-fallback').hidden = false;
     $('#share-url').value = url;
@@ -186,6 +188,7 @@ for (const [control, list, limit] of [['#load-more', '#book-results', 'limit'], 
     const oldLimit = state[limit];
     state[limit] += 10;
     renderBooks();
+    renderRouteIndex();
     const firstNew = $(list).children[oldLimit]?.querySelector('h3');
     if (firstNew) { firstNew.tabIndex = -1; firstNew.focus(); }
     announce('다음 검색 결과를 표시했습니다.');
@@ -200,6 +203,7 @@ window.addEventListener('popstate', () => {
   if (query) search(query, { historyMode: 'none', view });
   else {
     state.requestId++;
+    cancelRatings();
     state.controller?.abort();
     state.controller = null;
     Object.assign(state, { query: '', selection: null, providers: [], loading: false, complete: false, error: '', stopped: false });
@@ -207,7 +211,7 @@ window.addEventListener('popstate', () => {
     $('#welcome').hidden = false;
     document.body.classList.remove('has-query');
     $('#clear-search').hidden = true;
-    document.title = '서울의 서재 — 읽고 싶은 책, 가까운 곳에서';
+    document.title = '책 검색 — 책닿음';
   }
 });
 
@@ -256,18 +260,28 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
   picker.close();
   $('#save-search-feedback').hidden = true;
   $('#q').removeAttribute('aria-invalid');
+  const edition = view?.selection || selection || (preserve ? state.selection : null);
+  // A second tap must not abort both active streams. Compare the edition, not just the title.
+  const same = state.query === query && edition?.isbn === state.selection?.isbn && edition?.author === state.selection?.author;
+  if (state.loading && same && !view) {
+    $('#q').value = query;
+    announce(query + ' 검색이 진행 중이에요.');
+    return;
+  }
   state.controller?.abort();
   const requestId = ++state.requestId;
   const controller = new AbortController();
   const previous = { providers: state.providers.slice(), searchedAt: state.searchedAt, fromStorage: state.fromStorage };
   let recoveringStored = false;
+  let deadline;
+  let completionNotice = false;
   Object.assign(state, {
-    query, selection: view?.selection || selection || (preserve ? state.selection : null),
+    query, selection: edition,
     providers: preserve ? state.providers : [], loading: true, complete: false, error: '', stopped: false,
     filters: view?.filters || (preserve ? state.filters : defaults()),
     sort: view?.sort || (preserve ? state.sort : 'relevance'),
     total: state.config.length || state.total, limit: preserve ? state.limit : 10, samLimit: preserve ? state.samLimit : 10, controller,
-    fromStorage: preserve && state.fromStorage,
+    fromStorage: preserve && state.fromStorage, interruptedOffline: false, announcedFirst: false,
     searchedAt: preserve ? state.searchedAt : '', retrying: new Set(preserve ? (providers || state.config.map(p => p.id)) : []),
     retryTotal: preserve ? (providers || state.config).length : 0
   });
@@ -281,7 +295,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
   $('#welcome').hidden = true;
   $('#search-results').hidden = false;
   document.body.classList.add('has-query');
-  document.title = `${query}${state.selection ? ` · ${state.selection.author}` : ''} 검색 — 서울의 서재`;
+  document.title = `${query}${state.selection ? ` · ${state.selection.author}` : ''} 검색 — 책닿음`;
   syncURL(historyMode);
   if (record) searchHistory.record(state.selection || query);
   $('#detail-title').textContent = query;
@@ -290,7 +304,9 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
     $('#detail-title').focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
-  $('#detail-author').textContent = [state.selection?.author, state.selection?.publisher].filter(Boolean).join(' · ');
+  const credit = $('#detail-author');
+  credit.textContent = [state.selection?.author, state.selection?.publisher].filter(Boolean).join(' · ');
+  if (state.selection?.isbn) credit.append(el('small', 'edition-number', 'ISBN ' + state.selection.isbn));
   const holder = $('#detail-jacket');
   const coverSrc = coverURL(state.selection || query);
   if (holder.dataset.src !== coverSrc) {
@@ -302,7 +318,8 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       image.id = 'detail-cover';
       image.alt = '';
       image.referrerPolicy = 'no-referrer';
-      image.addEventListener('error', () => { if (holder.contains(image)) holder.hidden = true; }, { once: true });
+      image.addEventListener('load', () => image.classList.add('ready'), {once:true});
+      image.addEventListener('error', () => image.remove(), {once:true});
       image.src = coverSrc;
       holder.append(image);
     }
@@ -334,6 +351,9 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
     const params = new URLSearchParams({ q: query, compact: '1' });
     if (providers?.length) params.set('providers', providers.join(','));
     if (fresh) params.set('fresh', '1');
+    if (controller.signal.aborted) throw controller.signal.reason;
+    // Bound stalled connections, including a missing final event.
+    deadline = setTimeout(() => controller.abort(new DOMException('검색처 응답이 지연되고 있어요.', 'TimeoutError')), 75000);
     const response = await fetch(`/api/search/stream?${params}`, { signal: controller.signal });
     if (!response.ok || !response.body) {
       const data = await response.json().catch(() => ({}));
@@ -343,6 +363,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
     const decoder = new TextDecoder();
     let buffer = '';
     let receivedDone = false;
+    let expected = providers?.length || state.config.length;
     const refreshedIds = new Set();
     let recovery;
     let frame;
@@ -386,6 +407,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       if (!payload) return;
       const data = JSON.parse(payload);
       if (type === 'start') {
+        expected = data.totalProviders || expected;
         if (!preserve && !recoveringStored) state.total = data.totalProviders || state.total;
         if (!state.fromStorage) state.searchedAt = data.searchedAt || '';
       } else if (type === 'provider') {
@@ -403,7 +425,18 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
           for (const provider of data.libraryResults) refreshedIds.add(provider.providerId);
           mergeResults(data.libraryResults);
         }
-        if (recoveringStored && !providers) state.providers = state.providers.filter(p => refreshedIds.has(p.providerId));
+        // Some proxies finish with 'done' even when a provider event is missing.
+        // Count unique responses; a previous cache entry is not a fresh response.
+        const requested = providers || state.config.map(source => source.id);
+        if (!refreshedIds.size || refreshedIds.size < (data.totalProviders || expected) || requested.some(id => !refreshedIds.has(id))) {
+          for (const old of state.providers) {
+            if (requested.includes(old.providerId) && !refreshedIds.has(old.providerId)) {
+              mergeResults([{providerId:old.providerId, providerName:old.providerName, searchURL:old.searchURL,
+                books:[], ok:false, searchable:false, failureKind:'invalid_response'}]);
+            }
+          }
+          throw new Error('일부 검색처 응답이 도착하지 않았어요.');
+        }
         state.complete = true;
       } else if (type === 'error') {
         throw new Error(data.error || '검색을 완료하지 못했습니다.');
@@ -413,7 +446,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
     while (true) {
       const { value, done } = await reader.read();
       if (requestId !== state.requestId) { await reader.cancel(); return; }
-      buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, '\n');
+      buffer = (buffer + decoder.decode(value, { stream: !done })).replace(/\r\n/g, '\n');
       let end;
       while ((end = buffer.indexOf('\n\n')) >= 0) {
         consume(buffer.slice(0, end));
@@ -422,6 +455,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       if (done && buffer.trim()) consume(buffer);
       if (done) break;
     }
+    clearTimeout(deadline);
     if (!receivedDone) throw new Error('검색 연결이 중간에 끊겼습니다.');
     if (frame) cancelAnimationFrame(frame);
     if (recovery) {
@@ -441,28 +475,40 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       }
     });
     if (requestId !== state.requestId) return;
+    if (controller.signal.aborted) throw controller.signal.reason;
     Object.assign(state, { providers: recovered.libraryResults, searchedAt: recovered.searchedAt, complete: true });
+    // A retry of just one source cannot mark other missing responses as complete.
+    if (state.config.some(source => !state.providers.some(p => p.providerId === source.id))) {
+      throw new Error('아직 응답하지 않은 검색처가 있어요.');
+    }
     if ((preserve || recoveringStored) && !hasSearchResults(state.providers) && hasSearchResults(previous.providers)) {
       throw new Error('새로 확인하지 못해 이전 결과를 표시해요.');
     }
     state.fromStorage = false;
     await writeSearchCache(query, { libraryResults: state.providers, searchedAt: state.searchedAt });
     if (requestId !== state.requestId) return;
-    announce(`${query} 검색 완료. ${$('#result-meta').textContent}${sourceIssues(state.providers).length ? ' 일부 검색처의 결과를 모두 확인하지 못했습니다.' : ''}`);
+    completionNotice = true;
   } catch (error) {
-    if (requestId !== state.requestId || error.name === 'AbortError') return;
+    if (requestId !== state.requestId) return;
+    const timeout = controller.signal.reason?.name === 'TimeoutError';
     controller.abort();
-    if ((preserve || recoveringStored) && hasSearchResults(previous.providers)) Object.assign(state, previous);
+    const fallback = !hasSearchResults(state.providers) && (preserve || recoveringStored) && hasSearchResults(previous.providers);
+    if (fallback) Object.assign(state, previous, {fromStorage:true});
     state.complete = false;
-    state.error = navigator.onLine === false ? '인터넷 연결이 끊겼습니다. 연결 후 다시 시도해 주세요.' : error.message || '검색을 완료하지 못했습니다.';
-    announce(`${state.error} 도착한 결과는 유지됩니다. 다시 검색해 주세요.`);
+    state.interruptedOffline = !navigator.onLine || controller.signal.reason?.name === 'OfflineError';
+    state.error = state.interruptedOffline ? '인터넷이 끊겼어요. 연결되면 검색을 이어갑니다.'
+      : timeout ? '검색처 응답이 지연되고 있어요.'
+        : error.name === 'TypeError' ? '검색 서비스에 연결하지 못했어요.' : error.message || '검색을 완료하지 못했습니다.';
+    announce(state.error);
   } finally {
+    clearTimeout(deadline);
     if (requestId === state.requestId) {
       state.loading = false;
       state.controller = null;
       state.retrying.clear();
       state.retryTotal = 0;
       render();
+      if (completionNotice) announce(`${query} · ${$('#progress-label').textContent}. ${$('#result-meta').textContent}`);
     }
   }
 }
@@ -493,22 +539,20 @@ function render() {
   $('#search-progressbar').setAttribute('aria-valuenow', String(Math.min(progressTotal, progressDone)));
   $('#search-progressbar').setAttribute('aria-valuetext', `${progressTotal}곳 중 ${progressDone}곳 확인`);
   $('#progress-label').textContent = state.loading
-    ? retrying ? `${state.retryTotal}곳 중 ${progressDone}곳 확인 · 다시 확인 중` : `${total || '전체'}곳 중 ${completed}곳 확인 · 검색 중`
+    ? retrying ? `${progressDone}/${state.retryTotal}곳 재확인 중` : total ? `${completed}/${total}곳 검색 중` : '검색 시작 중'
     : state.stopped ? `검색 중지 · ${completed}곳의 결과 확인`
       : state.error ? `연결 중단 · ${completed}곳의 결과 확인`
         : issues.length ? `${completed - issues.length}곳 확인 · ${coverage}`
         : `${completed}곳 확인 완료${state.searchedAt ? ` · ${new Date(state.searchedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}` : ''}`;
-  $('#coverage-status').textContent = issues.length ? `미완료 ${issues.length}곳 · 검색처 상태 ↗` : '검색처 상태 보기 ↗';
+  $('#coverage-status').textContent = '검색처 상태';
   const warning = $('#search-warning');
   const focusedWarning = document.activeElement?.dataset.warningAction;
   warning.replaceChildren();
   warning.hidden = !issues.length && !state.error && !state.stopped;
   if (!warning.hidden) {
-    warning.append(el('p', '', state.error
-      ? `${state.error} 도착한 결과는 아래에서 확인할 수 있어요.`
-      : state.stopped ? '검색을 중지했어요. 아직 확인하지 못한 검색처가 있습니다.'
-        : failedCount ? '조회에 실패한 검색처는 소장 여부를 확인할 수 없어요. 도착한 결과부터 볼 수 있어요.'
-          : '일부 검색처는 목록의 일부만 확인했어요. 확인한 소장 정보는 아래에 표시합니다.'));
+    warning.append(el('p', '', state.error || (state.stopped ? '검색을 중지했어요. 아직 확인하지 못한 검색처가 있습니다.'
+        : failedCount ? '응답하지 않은 곳에 책이 있을 수 있어요. 그곳만 다시 확인할 수 있어요.'
+          : '일부 검색처는 목록의 일부만 확인했어요. 확인한 소장 정보는 아래에 표시합니다.')));
     const actions = el('div', 'warning-actions');
     const addAction = (label, key, action) => {
       const control = button(label, 'text-button', action);
@@ -517,8 +561,7 @@ function render() {
     };
     if (retryIds.length && !state.loading) addAction(`미완료 ${retryIds.length}곳 다시 확인`, 'retry', () => retrySources(retryIds));
     else if ((state.error || state.stopped) && !state.loading) addAction('다시 검색', 'retry', () => search(state.query, { preserve: true, fresh: true }));
-    addAction('검색처 상태', 'sources', openSources);
-    warning.append(actions);
+    if (actions.childElementCount) warning.append(actions);
   }
   if (focusedWarning) {
     const replacement = [...warning.querySelectorAll('button')].find(control => control.dataset.warningAction === focusedWarning);
@@ -569,6 +612,12 @@ function renderResults() {
   $('#reset-filters').hidden = Object.values(state.filters).every(value => value === 'all');
   renderRecommendation(filterEntries(entries, state.filters));
   renderBooks(entries);
+  $('.route-wait').hidden = !state.loading || Boolean(entries.length);
+  renderRouteIndex();
+  if (state.loading && !state.announcedFirst && !$('#recommendation').hidden) {
+    state.announcedFirst = true;
+    announce(`${state.query} · ${$('#recommendation-kind').textContent} · ${$('.route-place').textContent}. 나머지 검색처 확인 중.`);
+  }
 }
 function renderRecommendation(entries) {
   const container = $('#recommendation');
@@ -652,7 +701,11 @@ function renderBooks(entries = indexedResults().entries) {
   const titleCount = new Set([...groups, ...paidGroups].map(group => group.key)).size;
   const activeFilter = Object.values(state.filters).some(value => value !== 'all');
   $('#results-label').textContent = state.selection ? '전체 소장처' : `‘${state.query}’ 검색 결과`;
-  $('#result-meta').textContent = `${state.selection ? `${state.selection.author} · ` : ''}${titleCount}개 제목 · ${filtered.length}개 소장·구독 정보${activeFilter ? ' · 필터 적용 중' : ''}`;
+  const uncertain = state.loading || state.error || state.stopped || sourceIssues(state.providers).length ||
+    incompleteProviderIds(state.config, state.providers, state.filters).length;
+  $('#result-meta').textContent = !titleCount && uncertain
+    ? state.loading ? '도착하는 소장 정보부터 표시합니다.' : '아직 확인하지 못한 검색처가 있어요.'
+    : `${state.selection ? `${state.selection.author} · ` : ''}${titleCount}개 제목 · ${filtered.length}개 소장·구독 정보${activeFilter ? ' · 필터 적용 중' : ''}`;
   $('#filter-result-count').textContent = `${titleCount}개 제목`;
   $('#filter-bar').hidden = !entries.length;
   $('.sort-label').hidden = !entries.length;
@@ -674,14 +727,14 @@ function renderBooks(entries = indexedResults().entries) {
       const empty = el('div', 'empty-state');
       empty.append(svg('search'));
       const incompleteIds = incompleteProviderIds(state.config, state.providers, state.filters);
-      const incomplete = incompleteIds.length || (!state.config.length && (state.error || state.stopped));
+      const incomplete = incompleteIds.length || state.error || state.stopped || (!state.config.length && sourceIssues(state.providers).length);
       empty.append(el('h3', '', state.loading ? '이 조건의 검색처를 살펴보고 있어요' : incomplete ? activeFilter ? '이 조건의 검색처를 확인하지 못했어요' : '아직 책이 없는지 확정할 수 없어요' : activeFilter ? '선택한 조건에 맞는 책이 없어요' : state.selection ? '선택한 도서의 소장·구독 정보를 찾지 못했어요' : '이 검색어로 찾은 책이 없어요'));
       empty.append(el('p', '', state.loading ? '도착하는 검색 결과부터 보여드릴게요.' : incomplete ? '연결되지 않은 검색처에 책이 있을 수 있어요. 해당 검색처만 다시 확인할 수 있습니다.' : activeFilter ? '다른 이용 상태나 검색처를 선택해 보세요.' : state.selection ? '다른 책을 보려면 제목을 다시 입력하고 후보를 선택하세요.' : '제목의 띄어쓰기를 바꾸거나, 핵심 단어만 입력해 보세요.'));
       const actions = el('div', 'empty-actions');
-      if (incompleteIds.length && !state.loading) {
+      if (incompleteIds.length && !state.loading && activeFilter) {
         actions.append(button('확인 못한 검색처 다시 확인', 'button button-primary', () => retrySources(incompleteIds)));
         const provider = state.config.find(p => p.id === incompleteIds[0]);
-        actions.append(link(`${provider.name}에서 직접 검색`, provider.baseURL.replace('{searchTerm}', encodeURIComponent(state.query)), 'text-button'));
+        if (provider?.baseURL) actions.append(link(`${provider.name}에서 직접 검색`, provider.baseURL.replace('{searchTerm}', encodeURIComponent(state.query)), 'text-button'));
       }
       if (activeFilter) actions.append(button('필터 초기화', 'button', resetFilters));
       else if (!state.loading && !incompleteIds.length) actions.append(button('검색어 바꾸기', 'button', () => { $('#q').focus(); $('#q').select(); }));
@@ -728,7 +781,10 @@ function renderBook(group, paid) {
   const cover = el('div', 'book-cover');
   cover.setAttribute('aria-hidden', 'true');
   cover.append(svg('book'));
-  const imageURLs = [...new Set(group.entries.map(e => safeURL(e.book.coverImageURL)).filter(Boolean))];
+  // The catalogue groups translations and formats of the work. Do not substitute
+  // one provider's jacket for the edition the reader actually picked.
+  const imageURLs = state.selection ? [coverURL(state.selection)].filter(Boolean)
+    : [...new Set(group.entries.map(e => safeURL(e.book.coverImageURL)).filter(Boolean))];
   if (imageURLs.length) {
     const image = el('img');
     image.alt = '';
@@ -755,6 +811,9 @@ function renderBook(group, paid) {
   summary.append(document.createTextNode(`${sources}개 검색처 · ${group.entries.length}개 이용 정보`));
   if (count && !paid) summary.append(document.createTextNode(' · '), el('strong', '', `${count}개 바로 이용 가능`));
   heading.append(summary);
+  if (state.selection?.isbn && !paid) {
+    heading.append(el('p', 'edition-scope', '같은 작품의 다른 판본도 포함될 수 있어요.'));
+  }
   const save = button('담기', 'button shelf-save-book', () => {
     if (saveTitle(state.selection || group.title)) {
       save.textContent = '담음';
@@ -778,6 +837,8 @@ function renderBook(group, paid) {
       const entries = routes.get(route);
       if (!entries) continue;
       const section = el('section', 'holding-route');
+      section.dataset.route = route;
+      section.dataset.size = String(entries.length);
       const heading = el('h4', '', label);
       const body = el('div', 'holding-route-body');
       const routeKey = JSON.stringify([state.selection.isbn || state.selection.author, key, route]);
@@ -797,6 +858,42 @@ const routeTitles = {
   read: '바로 읽기', listen: '바로 듣기', mutual: '상호대차', visit: '도서관 방문 대출',
   reserve: '예약 가능', check: '상태 확인 필요', unavailable: '현재 이용 불가'
 };
+// These are source records, not necessarily distinct libraries.
+// Keep the anchors themselves stable while streaming counts change.
+function renderRouteIndex() {
+  const nav = $('#route-index');
+  const controls = new Map([...nav.children].map(button => [button.dataset.route, button]));
+  const active = document.activeElement;
+  const next = [];
+  // Keep quick links focused on routes otherwise buried below the direct loans.
+  for (const route of ['mutual','reserve']) {
+    const label = routeTitles[route];
+    const parts = [...document.querySelectorAll(`#book-results [data-route="${route}"]`)];
+    if (!parts.length) continue;
+    let jump = controls.get(route);
+    if (!jump) {
+      jump = button('', 'route-jump', () => {
+        const target = document.querySelector(`#book-results [data-route="${route}"] h4 button`);
+        if (!target) return;
+        for (const control of [$('#results-title button'), target]) {
+          if (control.getAttribute('aria-expanded') === 'false') control.click();
+        }
+        target.focus({preventScroll:true});
+        target.scrollIntoView({block:'start'});
+      });
+      jump.dataset.route = route;
+    }
+    const count = parts.reduce((total, section) => total + Number(section.dataset.size), 0);
+    jump.textContent = label + ' ' + count + '건';
+    jump.append(icon('down'));
+    next.push(jump);
+  }
+  nav.hidden = !next.length;
+  for (const old of controls.values()) if (!next.includes(old)) old.remove();
+  next.forEach((jump, i) => { if (nav.children[i] !== jump) nav.insertBefore(jump, nav.children[i] || null); });
+  if (nav.hidden && [...controls.values()].includes(active)) $('#results-title button').focus({preventScroll:true});
+  else if (next.includes(active) && document.activeElement !== active) active.focus({preventScroll:true});
+}
 function lendingRoute(entry) {
   const route = routeFor(entry);
   return route === 'read' && formatOf(entry) === 'audio' ? 'listen' : route;
@@ -850,7 +947,6 @@ function renderEntry(entry, groupTitle) {
   if (book.author) sub.push(`저자 ${book.author}`);
   if (formatOf(entry) === 'physical') {
     if (book.localShelfLocation) sub.push(book.localShelfLocation);
-    if (book.localCallNo) sub.push(`청구기호 ${book.localCallNo}`);
   } else {
     if (book.storeName && book.storeName !== name) sub.push(book.storeName);
     if (!isSam(entry)) {
@@ -861,6 +957,11 @@ function renderEntry(entry, groupTitle) {
   }
   if (sub.length) location.append(el('p', 'location-detail', sub.join(' · ')));
   if (book.title !== groupTitle) location.append(el('p', 'location-detail', book.title));
+  if (formatOf(entry) === 'physical' && book.localCallNo) {
+    const callNumber = el('p', 'call-number', '청구기호 ');
+    callNumber.append(el('bdi', '', book.localCallNo));
+    location.append(callNumber);
+  }
   const physicalActions = [];
   if (book.isMutualLoanAvailable) physicalActions.push('상호대차 가능');
   if (book.isUnmannedReservationAvailable) physicalActions.push('무인예약 가능');
@@ -874,7 +975,15 @@ function renderEntry(entry, groupTitle) {
   const counts = [];
   if (typeof book.availableCount === 'number' && typeof book.holdingsCount === 'number' && formatOf(entry) !== 'physical') counts.push(`${book.availableCount}/${book.holdingsCount}권 대출 가능`);
   if (typeof book.reservationCount === 'number' && book.reservationCount > 0) counts.push(`예약 ${book.reservationCount}명`);
-  if (formatOf(entry) === 'physical' && book.localLoanStatus) counts.push(book.localLoanStatus);
+  if (formatOf(entry) === 'physical' && book.localLoanStatus) {
+    const raw = book.localLoanStatus;
+    const equivalent = value => value.replace(/\s+/g, '');
+    if (equivalent(raw) !== equivalent(stateLabel(entry))) {
+      // Keep all non-duplicate library details, including qualifiers like 비치중.
+      const qualifier = equivalent(raw) === '대출가능(비치중)' && stateLabel(entry) === '대출 가능';
+      counts.push(qualifier ? '비치중' : raw);
+    }
+  }
   if (counts.length) status.append(el('span', 'status-detail', counts.join(' · ')));
   const actionLabel = isSam(entry) ? '이용권 확인' : provider.isExternalProvider ? '서비스에서 보기' : '도서관에서 보기';
   const action = link(actionLabel, book.detailURL || provider.searchURL, 'book-link', `${name} ${book.title} ${actionLabel}`);
@@ -883,7 +992,13 @@ function renderEntry(entry, groupTitle) {
   return row;
 }
 
+const issueFilter = $('#filter-issues');
+issueFilter.addEventListener('click', () => {
+  issueFilter.setAttribute('aria-pressed', String(issueFilter.getAttribute('aria-pressed') !== 'true'));
+  renderSources();
+});
 function openSources() {
+  issueFilter.setAttribute('aria-pressed', 'false');
   renderSources();
   $('#sources-dialog').showModal();
 }
@@ -904,7 +1019,13 @@ async function loadConfig() {
     $('#provider-filter').replaceChildren(new Option('모든 검색처', 'all'));
     state.config.forEach(provider => $('#provider-filter').append(new Option(provider.name, provider.id)));
     $('#provider-filter').value = selected;
-    renderSources();
+    if (state.query) {
+      if (state.complete && !state.loading && state.config.some(p => !state.providers.some(r => r.providerId === p.id))) {
+        state.complete = false;
+        state.error = '일부 검색처 응답이 도착하지 않았어요.';
+      }
+      render();
+    } else renderSources();
   } catch {
     $('#source-count').textContent = '!';
     $('#sources-list').replaceChildren(el('p', '', '검색처 목록을 불러오지 못했습니다.'), button('다시 불러오기', 'text-button', loadConfig));
@@ -913,6 +1034,15 @@ async function loadConfig() {
 function renderSources() {
   const list = $('#sources-list');
   if (!state.config.length) return;
+  // Outstanding requests are not failures. Use the same set as the retry action.
+  const ids = new Set(state.query && !state.loading ? incompleteProviderIds(state.config, state.providers) : []);
+  if (!ids.size) {
+    if (document.activeElement === issueFilter) $('#close-sources').focus();
+    issueFilter.setAttribute('aria-pressed', 'false');
+  }
+  issueFilter.hidden = !ids.size;
+  const filtered = issueFilter.getAttribute('aria-pressed') === 'true';
+  issueFilter.querySelector('span').textContent = '미완료 ' + ids.size + '곳만 보기';
   const focusedKey = document.activeElement?.dataset.focusKey;
   list.replaceChildren();
   const sections = [
@@ -921,7 +1051,7 @@ function renderSources() {
     ['실물도서', p => p.physicalProvider]
   ];
   for (const [label, matches] of sections) {
-    const providers = state.config.filter(matches);
+    const providers = state.config.filter(p => matches(p) && (!filtered || ids.has(p.id)));
     if (!providers.length) continue;
     const section = el('section', 'source-section');
     section.append(el('h3', '', `${label} · ${providers.length}곳`));
@@ -950,7 +1080,7 @@ function renderSources() {
       const status = state.loading && state.retrying.has(config.id) ? '다시 확인 중' : !state.query ? (config.subscriptionGuideURL ? '소장형 검색' : config.libraryModel === 'mixed' ? '대출형·구독형' : config.libraryModel === 'subscription' ? '구독형' : config.physicalProvider ? '실물 대출' : '대출형')
         : !result ? state.loading ? '확인 중' : '확인하지 못함'
           : sourceStatusLabel(result);
-      row.append(el('span', `source-state${issue ? ' is-warning' : result?.books?.length ? ' is-ok' : ''}`, status));
+      row.append(el('span', `source-state${ids.has(config.id) || issue ? ' is-warning' : result?.books?.length ? ' is-ok' : ''}`, status));
       if (guides !== actions) row.append(guides);
       if (config.subscriptionDescription) row.append(el('p', 'source-description', config.subscriptionDescription));
       if (result?.refreshFailed) {
@@ -963,6 +1093,7 @@ function renderSources() {
         : '연결되지 않아 소장 여부를 확인할 수 없습니다. 도서관에서 직접 검색해 주세요.'));
       if (state.query && !state.loading && (!result || issue)) {
         const retry = button('이 검색처 다시 확인', 'text-button source-retry', () => retrySources([config.id]));
+        retry.prepend(icon('refresh'));
         retry.dataset.focusKey = `retry:${config.id}`;
         retry.setAttribute('aria-label', `${config.name} 다시 확인`);
         row.append(retry);
@@ -1019,5 +1150,30 @@ function refreshShelf() {
   if (state.query) updateSaveButton();
 }
 
-window.addEventListener('pageshow', refreshShelf);
+// Page restore may skip module initialization. Preserve the user's selection,
+// filters and current results, refreshing only providers past their own TTL.
+function resumeSearch() {
+  if (document.hidden || !navigator.onLine || !state.query || state.stopped) return;
+  if (state.loading) { render(); return; }
+  if (state.interruptedOffline) {
+    if (!state.config.length) void loadConfig();
+    const ids = incompleteProviderIds(state.config, state.providers);
+    if (ids.length && !$('#rating-retry').hidden) void showRatings(state.query, state.selection);
+    search(state.query, {preserve:true, fresh:true, providers:ids.length ? ids : undefined});
+    return;
+  }
+  if (state.complete && state.searchedAt) {
+    const ids = searchRefreshIds({libraryResults:state.providers, searchedAt:state.searchedAt}, state.config);
+    if (ids.length) retrySources(ids);
+  }
+}
+window.addEventListener('offline', () => {
+  if (state.loading) state.controller?.abort(new DOMException('인터넷 연결 끊김', 'OfflineError'));
+});
+window.addEventListener('online', resumeSearch);
+document.addEventListener('visibilitychange', resumeSearch);
+window.addEventListener('pageshow', event => {
+  refreshShelf();
+  if (event.persisted) resumeSearch();
+});
 window.addEventListener('shelf-updated', refreshShelf);

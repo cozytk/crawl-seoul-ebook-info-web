@@ -108,6 +108,11 @@ export async function readRatingResponse(response, onProgress) {
   } finally { reader.releaseLock(); }
 }
 
+export function cancelRatings() {
+  controller?.abort();
+  controller = null;
+}
+
 export async function showRatings(query, book, force = false) {
   controller?.abort();
   const current = controller = new AbortController();
@@ -118,7 +123,8 @@ export async function showRatings(query, book, force = false) {
   const missing = document.getElementById('rating-missing');
   missing.hidden = true;
   const saved = cache()[key];
-  let expandedMissing = false;
+  let expandedMissing = force && grid.dataset.selection === key && missing.getAttribute('aria-expanded') === 'true';
+  grid.dataset.selection = key;
   let partial;
   const paint = (data, legacy = false) => {
     const rows = data.ratings.filter(row => !book || book.isbn || (!legacy && ['work', 'original_product'].includes(row.comparison_scope)) || bookIdentity(book, { title: row.book_title, author: row.author, isbn: row.isbn }) === 'match');
@@ -141,7 +147,11 @@ export async function showRatings(query, book, force = false) {
     status.textContent = '8곳 중 ' + rows.filter(row => Number.isFinite(row.rating)).length + '곳에서 평점 확인' + (data.pending ? ' · 나머지 확인 중…' : '');
   };
   retry.onclick = () => showRatings(query, book, true);
+  if (document.activeElement === retry) {
+    document.querySelector('#ratings-heading button')?.focus({ preventScroll:true });
+  }
   retry.hidden = true;
+  grid.setAttribute('aria-busy', 'false');
   if (saved) paint(saved.data, saved.version !== 2);
   else { grid.replaceChildren(); status.textContent = '사이트별 평점을 확인하고 있어요…'; }
   const transient = new Set(['network_error', 'blocked', 'timeout', 'parse_error']);
@@ -151,6 +161,8 @@ export async function showRatings(query, book, force = false) {
     retry.hidden = false;
     return;
   }
+  grid.setAttribute('aria-busy', 'true');
+  if (saved) status.textContent = '저장된 평점 표시 중 · 새 평점을 확인하고 있어요.';
   try {
     const response = await fetch('/api/ratings?' + new URLSearchParams({ q: book?.isbn || query, ...(book?.author && !book.isbn && { author: book.author }), v: '2', stream: '1', ...(force && { fresh: String(Date.now()) }) }), {
       signal: AbortSignal.any([current.signal, AbortSignal.timeout(60000)])
@@ -177,7 +189,12 @@ export async function showRatings(query, book, force = false) {
     paint(data);
   } catch {
     if (!current.signal.aborted) status.textContent = saved ? '평점을 갱신하지 못해 저장된 결과를 표시해요.' : partial?.ratings.length ? '도착한 평점만 표시해요. 나머지는 다시 확인해 주세요.' : '평점 사이트에 연결하지 못했어요.';
-  } finally { if (current === controller) retry.hidden = false; }
+  } finally {
+    if (current === controller) {
+      grid.setAttribute('aria-busy', 'false');
+      retry.hidden = false;
+    }
+  }
 }
 
 // The outer key binds foreign work scores to the selected Korean edition.

@@ -1,3 +1,5 @@
+import { icon } from './controls.js';
+import { jacket } from './book-display.js';
 import { normalizeBookSelection } from './book-identity.js';
 
 export function mountBookPicker({ input, form, panel, chooseBook, useQuery, queryLabel }) {
@@ -13,7 +15,7 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
   const dismiss = document.createElement('button');
   dismiss.type = 'button';
   dismiss.className = 'icon-button';
-  dismiss.textContent = '×';
+  dismiss.append(icon('close'));
   dismiss.setAttribute('aria-label', '도서 후보 닫기');
   dismiss.addEventListener('click', () => { close(); input.focus(); });
   panel.append(fallback, dismiss, status, options);
@@ -30,29 +32,18 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
     request?.abort();
     request = null;
     activeQuery = '';
+    options.setAttribute('aria-busy', 'false');
     panel.hidden = true;
   }
 
   function render(books) {
     options.replaceChildren();
     options.scrollTop = 0;
-    status.textContent = books.length ? '표지와 저자를 확인해 판본을 골라 주세요.' : '일치하는 도서 후보가 없어요.';
+    status.textContent = books.length ? '도서 후보 ' + books.length + '권 · 저자와 출판사를 확인하세요.' : '일치하는 도서 후보가 없어요.';
     for (const book of books) {
       const li = document.createElement('li');
       const button = document.createElement('button');
-      const cover = document.createElement('span');
-      cover.className = 'book-cover book-option-cover';
-      cover.setAttribute('aria-hidden', 'true');
-      if (book.coverImageURL) {
-        const image = document.createElement('img');
-        image.alt = '';
-        image.loading = 'lazy';
-        image.decoding = 'async';
-        image.referrerPolicy = 'no-referrer';
-        image.addEventListener('error', () => image.remove(), { once: true });
-        image.src = book.coverImageURL;
-        cover.append(image);
-      }
+      const cover = jacket(book.publisher || book.title, book.coverImageURL, 'book-cover book-option-cover');
       const info = document.createElement('span');
       info.className = 'book-option-info';
       const title = document.createElement('strong');
@@ -61,10 +52,25 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
       title.textContent = book.title;
       const sameCredit = book.isbn && books.some(other => other !== book && other.title === book.title &&
         other.author === book.author && other.publisher === book.publisher);
-      credit.textContent = [book.author, book.publisher, sameCredit && 'ISBN ' + book.isbn].filter(Boolean).join(' · ');
+      credit.append(book.author);
+      if (book.publisher) {
+        const publisher = document.createElement('b');
+        publisher.textContent = book.publisher;
+        if (book.author) credit.append(' · ');
+        credit.append(publisher);
+      }
+      if (sameCredit) {
+        const edition = document.createElement('small');
+        edition.textContent = 'ISBN ' + book.isbn;
+        credit.append(edition);
+      }
       button.type = 'button';
       info.append(title, credit);
-      button.append(cover, info);
+      const action = document.createElement('span');
+      action.className = 'pick-action';
+      action.textContent = input.id === 'shelf-title' ? '담기' : '검색';
+      action.append(icon(input.id === 'shelf-title' ? 'add' : 'next'));
+      button.append(cover, info, action);
       button.addEventListener('click', () => {
         close();
         chooseBook(book);
@@ -85,6 +91,7 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
       render(known.get(query));
       return;
     }
+    options.setAttribute('aria-busy', 'true');
     status.textContent = '도서 후보를 찾는 중…';
     const controller = new AbortController();
     request = controller;
@@ -105,7 +112,10 @@ export function mountBookPicker({ input, form, panel, chooseBook, useQuery, quer
     } catch {
       if (!controller.signal.aborted) status.textContent = '도서 후보를 불러오지 못했어요. 입력한 제목으로 계속할 수 있어요.';
     } finally {
-      if (request === controller) request = null;
+      if (request === controller) {
+        request = null;
+        options.setAttribute('aria-busy', 'false');
+      }
     }
   }
 

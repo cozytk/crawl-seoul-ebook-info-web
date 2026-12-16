@@ -64,6 +64,7 @@ export function jacket(title, url, className) {
     image.decoding = 'async';
     image.loading = className === 'display-cover' ? 'eager' : 'lazy';
     image.referrerPolicy = 'no-referrer';
+    image.addEventListener('load', () => image.classList.add('ready'), {once:true});
     image.onerror = () => image.remove();
     image.src = url;
     holder.append(image);

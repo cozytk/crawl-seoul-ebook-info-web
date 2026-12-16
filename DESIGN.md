@@ -1,4 +1,5 @@
-현재 운영 중인 책장과 검색 화면은 [책장 디자인 가이드](docs/catalog-design.md)에 정리했습니다. 아래 문서는 이전 검색 화면의 설계 기록입니다.
+시안의 이름·화면·검증은 [책닿음 디자인과 검증 기록](docs/bookway.md)에 정리했습니다. 아래는 이전 화면의 설계 기록입니다.
+
 
 # Seoul Book Route OS Design System
 

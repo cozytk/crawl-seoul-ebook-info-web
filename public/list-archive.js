@@ -1,3 +1,4 @@
+import { icon } from './controls.js';
 import { archivePrefix, loadArchive, saveList } from './list-archive-local.js';
 import { visibleLists } from './list-archive-model.js';
 import { OWNER_KEY, shelfOwner } from './shelf-local.js';
@@ -6,6 +7,8 @@ export function mountListArchive() {
   const dialog = document.querySelector('#list-archive');
   const get = id => dialog.querySelector('#' + id);
   const list = get('archive-list');
+  get('archive-close').setAttribute('aria-label', '추천 리스트 닫기');
+  get('archive-close').replaceChildren(icon('close'));
   const form = get('archive-form');
   const title = get('archive-title');
   const url = get('archive-url');
@@ -60,11 +63,11 @@ export function mountListArchive() {
       link.setAttribute('aria-label',row.item.title + ' (새 창)');
       const domain = document.createElement('small');
       domain.textContent = new URL(row.item.url).host;
-      link.append(domain);
+      link.append(icon('external'),domain);
       const change = document.createElement('button');
       change.type = 'button';
       change.className = 'text-button';
-      change.textContent = '수정';
+      change.append(icon('edit'), '수정');
       change.setAttribute('aria-label',row.item.title + ' 수정');
       change.addEventListener('click', () => edit(row));
       li.append(link,change);

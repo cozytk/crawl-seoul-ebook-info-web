@@ -95,6 +95,14 @@ for (const engine of [chromium, webkit]) {
       await press('#shelf-feedback button');
       const row = $('.shelf-book[data-title="일괄 등록"]:visible').first();
       await press(row.locator('summary'));
+      if (mobile) {
+        await expect(row.locator('.status-sheet')).toBeVisible();
+        await expect(row.locator('button[aria-pressed=true]')).toBeFocused();
+        await audit('status sheet');
+        await page.keyboard.press('Escape');
+        await expect(row.locator('summary')).toBeFocused();
+        await press(row.locator('summary'));
+      }
       await press(row.locator('[data-action=status-read]'));
       await expect(row).toHaveCount(0);
       await press('#view-changed');
@@ -151,11 +159,16 @@ for (const engine of [chromium, webkit]) {
         await expect($('.shelf-index input:checked')).toHaveCount(7);
         await page.setViewportSize({ width, height });
         await expect($('#reading-trigger')).toHaveText('모든 상태');
+        await $('#shelf-title').fill('지우기 확인');
+        await press('#clear-shelf');
+        await expect($('#shelf-title')).toBeFocused();
+        await expect($('#shelf-title')).toHaveValue('');
+        await expect($('#book-picker')).toBeHidden();
         await $('#shelf-title').fill('새로 등록할 책');
         await expect($('.book-picker-fallback')).toBeVisible();
         await page.keyboard.press('Escape');
         await expect($('#book-picker')).toBeHidden();
-        await press('#shelf-add button');
+        await press('#shelf-add [type=submit]');
         await press('.book-picker-fallback');
         await press('#shelf-feedback button');
         const added = $('.shelf-book[data-title="새로 등록할 책"]:visible');

@@ -1,3 +1,4 @@
+import { icon, mountPageControls } from './controls.js';
 import { sectionToggle } from './disclosure.js';
 import { mountSearchHistory } from './search-history.js';
 import { loadFilters, saveFilter, OWNER_KEY, scopeKey, shelfOwner } from './shelf-local.js';
@@ -10,8 +11,13 @@ import { eunpyeongRetryIds, formatCheckedAt, hasSearchResults, readSearchCache, 
 import { mountListArchive } from './list-archive.js';
 import { mountBookPicker } from './book-picker.js';
 
+mountPageControls();
 const $ = (selector) => document.querySelector(selector);
 mountListArchive();
+$('#start-shelf').addEventListener('click', () => {
+  $('#shelf-title').focus();
+  $('#shelf-title').scrollIntoView({block:'center'});
+});
 const lanes = [...document.querySelectorAll('[data-category]')];
 for (const lane of lanes) {
   const header = lane.querySelector('.shelf-lane-heading');
@@ -23,6 +29,11 @@ for (const lane of lanes) {
 }
 
 const input = $('#shelf-title');
+$('#clear-shelf').addEventListener('click', () => {
+  picker.close();
+  input.value = '';
+  input.focus();
+});
 const bulk = $('#shelf-titles');
 const refresh = $('#shelf-refresh');
 const readingFilter = $('#reading-filter');
@@ -57,10 +68,14 @@ function updateWatch(book) {
 
 const mobile = matchMedia('(max-width: 760px)');
 const dialog = $('#reading-dialog');
+$('#reading-close').append(icon('close'));
+$('#reading-close').addEventListener('click', () => dialog.close());
 const readingTrigger = $('#reading-trigger');
 const changeBar = $('#shelf-change');
 let changedKey;
 function placeFilter() {
+  const activeMenu = document.querySelector('.shelf-book-management[open]');
+  if (activeMenu) activeMenu.open = false;
   if (mobile.matches) dialog.querySelector('form').before(readingFilter);
   else {
     dialog.close();
@@ -204,7 +219,7 @@ function register(lines, field) {
   }
   if (mobile.matches && !update.invalid.length) {
     if (field === bulk) $('#shelf-bulk').open = false;
-    $('#shelf-add button').focus({ preventScroll: true });
+    $('#shelf-add [type=submit]').focus({ preventScroll: true });
   } else field.focus();
 }
 
@@ -381,6 +396,36 @@ function bookManagement(book, name) {
   summary.dataset.action = 'reading-status';
   summary.setAttribute('aria-label', `${name} 독서 상태, ${READING_STATES[current]}`);
   const panel = element('div', 'shelf-book-menu');
+  // A floating list above a narrow row can leave half-covered controls tappable.
+  // Keep the native desktop disclosure but present the same buttons modally on phones.
+  let sheet;
+  function closeMenu() {
+    if (sheet?.open) sheet.close();
+    menu.open = false;
+    if (summary.isConnected) summary.focus({ preventScroll: true });
+  }
+  function showSheet() {
+    if (sheet?.open) return;
+    summary.setAttribute('aria-haspopup', 'dialog');
+    sheet = element('dialog', 'status-sheet');
+    sheet.setAttribute('aria-label', name + ' 독서 상태 변경');
+    const header = element('div', 'dialog-header');
+    const dismiss = element('button', 'icon-button');
+    dismiss.type = 'button';
+    dismiss.setAttribute('aria-label', '독서 상태 변경 닫기');
+    dismiss.append(icon('close'));
+    dismiss.addEventListener('click', closeMenu);
+    header.append(element('h2', '', '독서 상태 변경'), dismiss);
+    sheet.append(header, element('p', 'sheet-book', name), panel);
+    menu.append(sheet);
+    sheet.addEventListener('click', event => {
+      if (event.target === sheet && event.clientY < sheet.getBoundingClientRect().top) closeMenu();
+    });
+    sheet.addEventListener('cancel', event => { event.preventDefault(); closeMenu(); });
+    sheet.showModal();
+    panel.querySelector('[aria-pressed=true]')?.focus({ preventScroll:true });
+  }
+  if (mobile.matches) summary.setAttribute('aria-haspopup', 'dialog');
   panel.setAttribute('role', 'group');
   panel.setAttribute('aria-label', '독서 상태 변경');
   for (const [value, label] of Object.entries(READING_STATES)) {
@@ -389,8 +434,7 @@ function bookManagement(book, name) {
     choice.dataset.action = `status-${value}`;
     choice.setAttribute('aria-pressed', String(value === current));
     choice.addEventListener('click', () => {
-      menu.open = false;
-      summary.focus();
+      closeMenu();
       markReadingStatus(book, value);
     });
     panel.append(choice);
@@ -399,7 +443,7 @@ function bookManagement(book, name) {
   removeButton.type = 'button';
   removeButton.dataset.action = 'remove';
   removeButton.setAttribute('aria-label', `${name} 목록에서 삭제`);
-  removeButton.addEventListener('click', () => remove(book));
+  removeButton.addEventListener('click', () => { closeMenu(); remove(book); });
   panel.append(removeButton);
   menu.append(summary, panel);
   summary.addEventListener('click', () => {
@@ -407,9 +451,23 @@ function bookManagement(book, name) {
     if (other && other !== menu) other.open = false;
   });
   menu.addEventListener('toggle', () => {
-    if (!menu.open) return;
+    if (!menu.isConnected) return;
+    if (!menu.open) {
+      if (sheet) {
+        sheet.close();
+        menu.append(panel);
+        sheet.remove();
+        sheet = null;
+      }
+      return;
+    }
+    if (mobile.matches) return showSheet();
+    summary.removeAttribute('aria-haspopup');
     const bounds = summary.getBoundingClientRect();
-    const below = window.innerHeight - bounds.bottom;
+    const nav = $('.header-actions');
+    // Account for a fixed navigation bar at intermediate window sizes.
+    const bottom = getComputedStyle(nav).position === 'fixed' ? nav.getBoundingClientRect().top : window.innerHeight;
+    const below = bottom - bounds.bottom;
     const above = bounds.top - $('.shelf-results-heading').offsetHeight;
     const opensUp = below < panel.scrollHeight && above > below;
     menu.classList.toggle('opens-up', opensUp);
@@ -417,8 +475,8 @@ function bookManagement(book, name) {
   });
   menu.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !menu.open) return;
-    menu.open = false;
-    summary.focus();
+    event.preventDefault();
+    closeMenu();
   });
   return menu;
 }
@@ -484,6 +542,7 @@ function renderBook(book, showPaid) {
         link.setAttribute('aria-label', `${title} ${label} (새 창)`);
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
+        link.append(icon('external'));
         links.append(link);
       }
     } catch { /* Full search is still available below. */ }
@@ -501,6 +560,7 @@ function renderBook(book, showPaid) {
   }
   if (checksAvailability && canManage && (result?.incomplete || result?.refreshFailed) && !waiting) {
     const retry = element('button', 'text-button', '다시 확인');
+    retry.prepend(icon('refresh'));
     retry.type = 'button';
     retry.dataset.action = 'retry';
     retry.addEventListener('click', () => enqueue([book], true));
@@ -561,6 +621,7 @@ function render() {
   const selected = [...selectedStates];
   readingTrigger.textContent = selected.length === readingOptions.length ? '모든 상태'
     : selected.length === 1 ? READING_STATES[selected[0]] : selected.length ? `상태 ${selected.length}개` : '상태 선택';
+  readingTrigger.prepend(icon('filter'));
   readingTrigger.setAttribute('aria-label', '독서 상태 · ' + readingTrigger.textContent);
   dialog.querySelector('form button').textContent = `${counts[view]}권 보기`;
   $('#shelf-count').textContent = `${counts[view]}권`;
@@ -592,6 +653,10 @@ function render() {
       if (view === 'waiting' && !result) return false;
       return showPaid ? result?.paid && (view !== 'waiting' || result.category === 'sam') : (result?.category || 'check') === category;
     });
+    if (category === 'check') {
+      const pending = items.filter(book => running.has(shelfBookKey(book)) || queue.has(shelfBookKey(book))).length;
+      $('#check-label').textContent = pending === items.length ? '확인 중' : pending ? '확인 중 · 다시 확인' : '확인 필요';
+    }
     lane.hidden = Boolean(filters[view] && !filters[view].includes(category)) || !items.length;
     lane.querySelector('.shelf-lane-count').textContent = `${items.length}권`;
     const list = lane.querySelector('ul');

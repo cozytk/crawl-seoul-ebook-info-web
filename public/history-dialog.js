@@ -1,3 +1,4 @@
+import { icon } from './controls.js';
 export function createHistoryDialog(onShelf = false) {
   const template = document.createElement('template');
   template.innerHTML = `<dialog id="history-dialog" class="sources-dialog history-dialog" aria-labelledby="history-title">
@@ -7,7 +8,8 @@ export function createHistoryDialog(onShelf = false) {
       <ul id="history-items"></ul>
       <details class="history-settings" id="history-settings">
         <summary>기기 연결 · 동기화</summary>
-        <p>같은 코드로 연결하면 두 기기의 책장과 검색 기록을 합쳐요. 독서 상태, 보기 필터, 추천 리스트 주소도 함께 반영돼요. 조회한 평점은 각 기기에 보관해요. 다른 코드로 바꾸면 그 코드의 책장이 열려요.</p>
+        <p>같은 코드로 책장과 검색 기록을 합쳐요. 독서 상태와 필터, 추천 리스트도 동기화돼요.</p>
+        <p class="history-local">평점은 이 기기에만 저장돼요. 코드를 바꾸면 해당 코드의 책장이 열려요.</p>
         <div id="history-setup">
           <button id="history-create" class="button button-primary" type="button" data-connect-control>연결 코드 만들기</button>
           <form id="history-connect" class="history-connect">
@@ -32,6 +34,12 @@ export function createHistoryDialog(onShelf = false) {
       </details>
     </dialog>`;
   const dialog = template.content.firstElementChild;
+  const close = dialog.querySelector('#close-history');
+  close.setAttribute('aria-label', '기록과 동기화 닫기');
+  close.replaceChildren(icon('close'));
+  dialog.querySelector('summary').prepend(icon('devices'));
+  dialog.querySelector('summary').append(icon('fold'));
+  dialog.querySelector('#history-create').prepend(icon('add'));
   document.body.append(dialog);
   return dialog;
 }
