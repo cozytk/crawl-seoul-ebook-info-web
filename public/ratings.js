@@ -222,6 +222,18 @@ export function shelfRatingCount(row) {
   return written.join(' · ') || '평가 수 미제공';
 }
 
+export const shelfRatingViews = { expanded:true, choices:new Map() };
+const favicons = {
+  "kyobo": "kyobo.png",
+  "yes24": "yes24.ico",
+  "aladin": "aladin.ico",
+  "sarak": "sarak.ico",
+  "watcha": "watcha.ico",
+  "goodreads": "goodreads.png",
+  "amazon": "amazon.ico",
+  "librarything": "librarything.ico"
+};
+
 export function shelfRatingSummary(rows, bookKey, paid) {
   if (!rows.length) return null;
   const section = node('div','','shelf-rating-summary');
@@ -232,6 +244,14 @@ export function shelfRatingSummary(rows, bookKey, paid) {
     const item = node('li','','shelf-rating-row');
     item.dataset.platform = row.platform;
     const source = node('span',sites[row.platform],'shelf-rating-source');
+    source.title = sites[row.platform];
+    const logo = document.createElement('img');
+    logo.alt = '';
+    logo.width = logo.height = 18;
+    logo.referrerPolicy = 'no-referrer';
+    logo.addEventListener('error', () => logo.remove(), {once:true});
+    logo.src = '/rating-icons/' + favicons[row.platform];
+    source.append(logo);
     if (row.comparison_scope !== 'edition') source.append(node('small',
       row.comparison_scope === 'work' ? '작품 전체' : '원서 상품'));
     const score = node('strong',row.rating.toLocaleString('ko-KR',{maximumFractionDigits:3}),'shelf-rating-score');
@@ -243,7 +263,7 @@ export function shelfRatingSummary(rows, bookKey, paid) {
   }
   section.append(list);
   const count = node('span', rows.length + '곳', 'section-count');
-  const toggle = sectionToggle(heading, list, { count, key: 'shelf-rating:' + (paid ? 'sam:' : '') + bookKey });
+  const toggle = sectionToggle(heading, list, { count, state:shelfRatingViews, key: 'shelf-rating:' + (paid ? 'sam:' : '') + bookKey });
   toggle.dataset.action = 'toggle-ratings';
   return section;
 }

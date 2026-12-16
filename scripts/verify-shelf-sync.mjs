@@ -114,6 +114,19 @@ const expected = (...entries)=>entries.map(v=>Array.isArray(v)?v:[v,'읽을 예�
 async function see(page, entries) {
   await expect.poll(()=>visible(page),{timeout:20000}).toEqual(entries);
 }
+const noteFor = (page, name) => page.locator('.shelf-book[data-title="'+name+'"]:visible [data-action=reason]').first();
+async function reason(page, name, text) {
+  await noteFor(page,name).click();
+  if (text) {
+    await page.locator('#reason-input').fill(text);
+    await page.locator('#reason-save').click();
+    await expect(noteFor(page,name)).toHaveText(text);
+  } else {
+    await page.locator('#reason-delete').click();
+    await page.locator('#reason-erase').click();
+    await expect(noteFor(page,name)).toHaveText('메모');
+  }
+}
 async function action(page, title, operation) {
   const row = page.locator('.shelf-book:visible').filter({has:page.getByText(title,{exact:true})}).first();
   await row.locator('summary').click();
@@ -131,6 +144,8 @@ try {
       await checkLinks(phone,[],true);
       await saveLink(mac,macList);
       await saveLink(phone,phoneList);
+      await reason(mac,names.shared,'다시 읽고 싶은 책');
+      await reason(phone,names.phone,'발표 준비');
     }
     code = await create(mac);
     await join(phone,code);
@@ -164,6 +179,8 @@ try {
     await mac.locator('#select-all').click();
     if (mode === 'new') {
       await checkLinks(phone,[macList,phoneList],true);
+      await expect(noteFor(phone,names.shared)).toHaveText('다시 읽고 싶은 책');
+      await expect(noteFor(mac,names.phone)).toHaveText('발표 준비');
       await action(mac,names.mac,'status-paused');
       await sync(mac); await sync(phone);
       const held = phone.locator('[data-category=paused] .shelf-book:visible');
@@ -183,8 +200,15 @@ try {
     // Hold only this device's sync transport offline while editing from both sides.
     await phone.route('**/api/history-sync',r=>r.abort());
     await add(phone,[names.offline]);
+    if (mode === 'new') {
+      await reason(phone,names.mac,'오프라인에서 수정');
+      await reason(phone,names.shared,'');
+      await reason(phone,names.offline,'오늘 읽기');
+    }
     await action(mac,names.phone,'remove');
     if (mode === 'new') {
+      await action(mac,names.mac,'status-reading');
+      await action(mac,names.mac,'status-read');
       await removeLink(mac,listURL(revisedList));
       await removeLink(mac,awardUrl);
     }
@@ -200,6 +224,12 @@ try {
     if (mode === 'new') {
       await checkLinks(mac,[macList],false);
       await checkLinks(phone,[macList],false);
+      for (const device of [mac,phone]) {
+        await expect(noteFor(device,names.mac)).toHaveText('오프라인에서 수정');
+        await expect(noteFor(device,names.offline)).toHaveText('오늘 읽기');
+        await expect(noteFor(device,names.shared)).toHaveText('메모');
+      }
+      console.log('Notes survived initial link, concurrent reading changes, offline addition, deletion and replay.');
       // A temporary failure of the first manual request must recover within
       // the same click. All following requests use the actual sync server.
       await dialog(mac);
@@ -217,11 +247,14 @@ try {
       await see(phone, []);
       await checkLinks(phone,[],true);
       await add(phone,['분리된 테스트 책장']);
+      await expect(phone.locator('.book-reason')).toHaveCount(0);
       await sync(phone); await sync(mac); await see(mac,final);
       await dialog(phone); await phone.locator('#history-disconnect').click();
       await join(phone,code); await close(phone);
       await see(phone,final);
       await checkLinks(phone,[macList],false);
+      await expect(noteFor(phone,names.mac)).toHaveText('오프라인에서 수정');
+      await expect(noteFor(phone,names.shared)).toHaveText('메모');
       console.log('Archive edits, tombstones, code isolation and the paused shelf survived reconnect and reload.');
     }
     assert.deepEqual(errors,[]);

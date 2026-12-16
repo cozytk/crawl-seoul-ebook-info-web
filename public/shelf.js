@@ -1,8 +1,9 @@
 import { icon, mountPageControls } from './controls.js';
-import { sectionToggle } from './disclosure.js';
+import { readReasons, reasonButton } from './shelf-reason.js';
+import { sectionToggle, setDisclosureGroup } from './disclosure.js';
 import { mountSearchHistory } from './search-history.js';
 import { loadFilters, saveFilter, OWNER_KEY, scopeKey, shelfOwner } from './shelf-local.js';
-import { editionRatings, mountSavedRatings, shelfRatingSummary } from './ratings.js';
+import { editionRatings, mountSavedRatings, shelfRatingSummary, shelfRatingViews } from './ratings.js';
 import { bookURL, coverURL, displayEdition, displayAuthor, displayBooks, jacket } from './book-display.js';
 import { migrateWatchKeys, syncWatch, pruneWatches, newerSnapshot, watchState, WATCH_POLL_MS } from './shelf-watch.js';
 import { classifyTitle, isReadingActive, loadShelf, needsDailyCheck, readingStatus, READING_STATES, registerTitles,
@@ -44,6 +45,7 @@ const results = new Map();
 const queue = new Map();
 const running = new Set();
 let savedRatingRecords = {};
+let reasons = readReasons();
 let titles = loadShelf();
 migrateWatchKeys(titles);
 let displayedTitles = [...titles];
@@ -160,13 +162,14 @@ function feedback(message) {
   $('#shelf-feedback').textContent = message;
 }
 
-function persist() {
+function persist(restore) {
   if (displayedScope !== shelfOwner()) {
     updateFromStorage();
     return ' 연결된 책장이 바뀌었어요. 현재 책장에서 다시 시도해 주세요.';
   }
-  const saved = saveShelf(titles, displayedTitles);
+  const saved = saveShelf(titles, displayedTitles, restore);
   if (saved) {
+    reasons = readReasons();
     displayedTitles = loadShelf();
     if (JSON.stringify(displayedTitles) !== JSON.stringify(titles)) applyTitles([...displayedTitles]);
   }
@@ -249,7 +252,7 @@ function remove(book) {
   const key = shelfBookKey(book);
   const index = titles.findIndex(item => shelfBookKey(item) === key);
   if (index < 0) return;
-  removed = { book, index };
+  removed = { book, index, reason:reasons.get(key) };
   titles.splice(index, 1);
   queue.delete(key);
   undo.hidden = false;
@@ -263,7 +266,7 @@ undo.addEventListener('click', () => {
   const { book, index } = removed;
   if (!titles.some(item => shelfBookKey(item) === shelfBookKey(book))) {
     titles.splice(index, 0, book);
-    feedback(`‘${shelfBook(book).title}’을(를) 다시 담았어요.${persist()}`);
+    feedback(`‘${shelfBook(book).title}’을(를) 다시 담았어요.${persist(removed.reason)}`);
     if (!results.has(shelfBookKey(book))) enqueue([book]);
     else void updateWatch(book);
   }
@@ -567,11 +570,37 @@ function renderBook(book, showPaid) {
     links.append(retry);
   }
   actions.append(links);
-  if (canManage) actions.append(bookManagement(book, name));
+  const reason = reasons.get(key)?.text;
+  if (canManage) {
+    const tools = element('div','shelf-book-tools');
+    tools.append(bookManagement(book, name));
+    if (!reason) tools.append(reasonButton(key, name, '', displayedScope));
+    actions.append(tools);
+  }
   row.append(actions);
+  if (reason) row.append(reasonButton(key, name, reason, displayedScope));
   if (ratings.length) row.append(shelfRatingSummary(ratings, key, showPaid));
   return row;
 }
+
+const allRatings = $('#toggle-all-ratings');
+allRatings.append(icon('fold'));
+const ratingToggles = () => document.querySelectorAll('.shelf-rating-summary .section-toggle');
+function updateRatingAction() {
+  const toggles = [...ratingToggles()];
+  allRatings.hidden = !toggles.length;
+  // In a mixed view close the remaining open rows first.
+  const anyOpen = toggles.some(t => t.getAttribute('aria-expanded') === 'true');
+  allRatings.dataset.next = anyOpen ? 'close' : 'open';
+  allRatings.querySelector('span').textContent = anyOpen ? '평점 모두 접기' : '평점 모두 펼치기';
+}
+allRatings.addEventListener('click', () => {
+  setDisclosureGroup(shelfRatingViews, ratingToggles(), allRatings.dataset.next === 'open');
+  updateRatingAction();
+});
+$('.shelf-sections').addEventListener('click', event => {
+  if (event.target.closest('[data-action=toggle-ratings]')) updateRatingAction();
+});
 
 function render() {
   $('#shelf-empty').hidden = titles.length > 0;
@@ -676,6 +705,7 @@ function render() {
       list.replaceChildren();
     }
   }
+  updateRatingAction();
   const watches = activeSelection.map(watchState);
   const watched = watches.filter(state => state.id && !state.error).length;
   const failures = watches.filter(state => state.error).length;
@@ -705,6 +735,7 @@ function restoreFilters() {
   for (const tab of document.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed', String(view === tab.dataset.view));
 }
 function updateFromStorage() {
+  reasons = readReasons();
   const next = loadShelf();
   restoreFilters();
   if (displayedScope !== shelfOwner()) {

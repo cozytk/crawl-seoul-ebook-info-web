@@ -106,8 +106,10 @@
           <button type="button" data-view="waiting" aria-pressed="false">기다리는 책<span class="filter-count" aria-hidden="true"></span></button>
           <button type="button" data-view="sam" aria-pressed="false">SAM 유료<span class="filter-count" aria-hidden="true"></span></button>
         </nav>
-        <p id="shelf-progress" role="status"></p>
-        <p id="watch-status" class="watch-status" role="status"></p>
+        <div class="shelf-display-tools">
+          <div><p id="shelf-progress" role="status"></p><p id="watch-status" class="watch-status" role="status"></p></div>
+          <button id="toggle-all-ratings" type="button" hidden><span>평점 모두 접기</span></button>
+        </div>
         </aside><div class="shelf-sections">
         <p id="filter-empty" class="shelf-empty" hidden><span id="filter-empty-message">이 상태에 해당하는 책이 없습니다.</span> <button type="button" class="text-button" id="show-all-books">전체 보기</button></p>
         <div id="shelf-empty" class="shelf-empty" hidden>
@@ -199,6 +201,31 @@
     <dialog id="reading-dialog" aria-labelledby="reading-heading">
       <div class="dialog-header"><h2 id="reading-heading">독서 상태</h2><button class="icon-button" type="button" id="reading-close" aria-label="독서 상태 닫기"></button></div>
       <form method="dialog"><button class="button button-primary">책장 보기</button></form>
+    </dialog>
+    <p class="sr-only" id="reason-feedback" role="status"></p>
+    <dialog id="reason-editor" aria-labelledby="reason-heading" aria-describedby="reason-title">
+      <div class="dialog-header">
+        <h2 id="reason-heading">담은 이유 적기</h2>
+        <button class="icon-button" type="button" id="reason-close" aria-label="메모 닫기"></button>
+      </div>
+      <form id="reason-form">
+        <p id="reason-title"></p>
+        <label class="sr-only" for="reason-input">담은 이유</label>
+        <textarea id="reason-input" rows="5" placeholder="이 책을 읽고 싶은 이유를 남겨 보세요." autofocus
+          autocomplete="off" spellcheck="false" aria-describedby="reason-tip reason-count"></textarea>
+        <div class="reason-caption"><p id="reason-tip">책장에 두 줄까지 보여요.</p><span id="reason-count"></span></div>
+        <p role="alert" id="reason-error"></p>
+        <div id="reason-actions">
+          <button class="text-button" type="button" id="reason-delete">메모 삭제</button>
+          <button class="button button-quiet" id="reason-cancel" type="button">취소</button>
+          <button class="button button-primary" id="reason-save" type="submit">저장</button>
+        </div>
+        <div id="reason-confirm" hidden>
+          <p>이 메모를 삭제할까요?</p>
+          <button class="button button-quiet" type="button" id="reason-keep">취소</button>
+          <button class="button" type="button" id="reason-erase">삭제하기</button>
+        </div>
+      </form>
     </dialog>
     <script type="module" src="/shelf.js"></script>
   </body>

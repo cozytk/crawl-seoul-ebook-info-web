@@ -536,3 +536,89 @@ dialog .dialog-header h2, #reading-dialog #reading-heading { margin:0; font-fami
   #reading-dialog .reading-options { margin-bottom:4px; }
   .shelf-filters button[aria-pressed=true],.format-filters button[aria-pressed=true] { background:transparent; }
 }
+/* A short reader annotation stays with the book, outside every disclosure. */
+.shelf-book-tools { display:flex; align-items:center; justify-content:end; column-gap:8px; }
+.shelf-book-tools .shelf-book-management { margin:0; }
+.add-reason, .book-reason, #toggle-all-ratings {
+  min-height:var(--tap); display:flex; align-items:center; gap:6px; color:var(--accent);
+  font-size:14px; font-weight:600; border-radius:var(--edge); text-align:left;
+}
+.add-reason { padding-inline:6px; color:var(--secondary); }
+.book-reason {
+  grid-column:2/-1; width:100%; min-width:0; gap:10px; padding:5px 0;
+  color:var(--ink); font-size:15px; font-weight:450; line-height:1.55; border-radius:0;
+}
+.book-reason > span {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  white-space:pre-wrap; word-break:keep-all; overflow-wrap:anywhere; min-width:0;
+  padding-left:11px; border-left:2px solid var(--accent);
+}
+.book-reason .glyph { order:1; margin-left:auto; color:var(--muted); }
+.add-reason .glyph, #toggle-all-ratings .glyph { width:16px; height:16px; }
+@media(hover:hover) {
+  .add-reason:hover, .book-reason:hover, #toggle-all-ratings:hover { background:var(--accent-wash); color:var(--accent); }
+}
+#reason-editor {
+  inset:0; margin:auto; padding:4px 22px 20px; max-height:90dvh; overflow:auto;
+  width:min(440px,calc(100% - 28px)); max-width:100%; text-align:start;
+}
+#reason-title { font-weight:650; margin:16px 0 10px; word-break:keep-all; overflow-wrap:anywhere; }
+#reason-input {
+  display:block; width:100%; min-width:0; min-height:96px; height:clamp(100px,20dvh,152px);
+  font:inherit; font-size:16px; line-height:1.6; padding:12px; background:var(--bg);
+  border:var(--field-stroke); border-radius:var(--edge); resize:vertical;
+}
+.reason-caption, #reason-actions, #reason-confirm { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.reason-caption { justify-content:space-between; color:var(--secondary); margin:9px 0 16px; font-size:13px; }
+#reason-count { font-variant-numeric:var(--digits); }
+#reason-error:not(:empty) { color:var(--danger); margin-bottom:12px; font-size:14px; }
+#reason-actions, #reason-confirm { justify-content:end; }
+#reason-delete, #reason-confirm p { margin-right:auto; font-size:14px; }
+#reason-delete { color:var(--danger); text-decoration:none; min-height:var(--tap); }
+#reason-erase { color:var(--paper); background:var(--danger); }
+#reason-save { min-width:76px; }
+#reason-save:disabled { color:var(--muted); background:var(--surface); }
+#reason-editor .dialog-header { position:static; }
+
+/* The summary is a three-column ledger. Reserve logo space even when an asset is missing. */
+.shelf-display-tools > div { min-width:0; }
+#toggle-all-ratings { white-space:nowrap; font-size:13px; justify-content:space-between; }
+#toggle-all-ratings[data-next=close] .glyph { transform:rotate(180deg); }
+.shelf-rating-summary .shelf-rating-row {
+  grid-template-columns:minmax(0,1fr) 5em minmax(0,1.36fr); column-gap:6px;
+  align-items:center; font-size:13px; line-height:1.35; padding-block:3px; min-height:29px;
+}
+.shelf-rating-summary .shelf-rating-source { position:relative; min-width:0; padding-left:24px; font-weight:550; }
+.shelf-rating-source img {
+  position:absolute; left:0; top:50%; transform:translateY(-50%); width:18px; height:18px;
+  object-fit:contain; border-radius:4px; background:#fff; color:transparent;
+}
+.shelf-rating-summary .shelf-rating-score { font-size:15px; white-space:nowrap; }
+.shelf-rating-summary .shelf-rating-count { font-size:13px; line-height:1.4; }
+.shelf-rating-source small { letter-spacing:-.02em; }
+@media (min-width:761px) {
+  #toggle-all-ratings { margin-top:8px; width:100%; }
+  .shelf-book-tools { flex-wrap:wrap; }
+  .shelf-rating-summary .shelf-rating-row { min-height:31px; font-size:14px; }
+  .shelf-rating-summary .shelf-rating-score { font-size:16px; }
+}
+@media (max-width:760px) {
+  .shelf-display-tools:has(#toggle-all-ratings:not([hidden])) { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .shelf-book .shelf-book-tools { grid-column:3; grid-row:1; display:flex; flex-direction:column; align-items:end; align-self:start; }
+  .shelf-book .shelf-book-tools .add-reason { font-size:13px; gap:4px; }
+  .shelf-book .book-reason { grid-column:1/-1; grid-row:2; }
+  .shelf-book:has(.book-reason) .shelf-book-links { grid-row:3; }
+  .shelf-book:has(.book-reason) { row-gap:4px; }
+  #reason-editor {
+    inset:auto 0 0; width:100%; margin:0; max-height:94dvh; padding:4px var(--gutter) max(20px,env(safe-area-inset-bottom));
+    border:0; border-radius:14px 14px 0 0;
+  }
+  .shelf-rating-summary .shelf-rating-source small { display:block; margin:0; }
+}
+@media (max-width:359px) {
+  .shelf-rating-summary .shelf-rating-row { grid-template-columns:minmax(0,1fr) 4.55em minmax(0,1.25fr); column-gap:4px; }
+  .shelf-rating-summary .shelf-rating-source { letter-spacing:-.035em; padding-left:21px; }
+  .shelf-rating-source img { width:16px; height:16px; }
+  #reason-confirm p { flex-basis:100%; }
+  #reason-actions .button { padding-inline:10px; }
+}

@@ -149,7 +149,7 @@ export function mountSearchHistory(onChange) {
       for (const delay of retry ? [0, 700, 1700] : [0]) {
         if (delay) await wait(delay);
         if (!active()) return;
-        const shelf = outgoingShelf(target, Boolean(remote?.shelf));
+        const shelf = outgoingShelf(target, Boolean(remote?.shelf), remote?.shelf);
         const outgoing = { ...mergeHistory(historyFor(target), remote), shelf, archive:outgoingArchive(target) };
         try {
           remote = await exchange(currentCode, outgoing, device);
@@ -200,7 +200,7 @@ export function mountSearchHistory(onChange) {
           catch (error) { if (error.status !== 404 || delay === 1700) throw error; }
         }
       }
-      const shelf = outgoingShelf(target, Boolean(remote.shelf));
+      const shelf = outgoingShelf(target, Boolean(remote.shelf), remote.shelf);
       const outgoing = { ...mergeHistory(historyFor(target), remote), shelf, archive:outgoingArchive(target) };
       const updated = await exchange(value, outgoing, device);
       if (read(CODE_KEY) && read(CODE_KEY) !== value) throw Error('다른 탭에서 이미 다른 코드에 연결했어요.');
