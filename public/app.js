@@ -150,7 +150,7 @@ $('#cancel-search').addEventListener('click', () => {
   $('#q').focus();
 });
 $('#save-search-title').addEventListener('click', () => saveTitle(state.selection || state.query));
-for (const link of [$('#write-search-entry'),$('.header-actions .journal-link')]) {
+for (const link of [$('#write-search-entry'),$('.header-tools .journal-link')]) {
   connectJournal(link,() => state.selection && { search:state.selection });
 }
 $('#refresh-search').addEventListener('click', () => search(state.query, { preserve: true, fresh: true }));

@@ -135,7 +135,7 @@ for (const engine of [webkit,chromium]) {
       assert.ok(['shelf','detail'].every(s=>byID('b1').entries.some(e=>e.memo===marker+' '+s)));
       await page.goto('/search?'+new URLSearchParams({q:newEdition.title,author:newEdition.author,isbn:newEdition.isbn}));
       await expect($('#write-search-entry')).toBeVisible();
-      await tap('.header-actions .journal-link');
+      await tap('.header-tools .journal-link');
       await pinned(newEdition);
       await save('separate');
       const result = await backup();
@@ -146,7 +146,7 @@ for (const engine of [webkit,chromium]) {
       await page.goto('/search?q=synthetic');
       await expect($('#detail-title')).toHaveText('synthetic');
       await expect($('#write-search-entry')).toBeHidden();
-      await tap('.header-actions .journal-link');
+      await tap('.header-tools .journal-link');
       await tap('#quick');
       await expect($('#which')).toBeVisible();
       await expect($('#fixed-book')).toBeHidden();

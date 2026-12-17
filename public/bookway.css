@@ -742,3 +742,61 @@ dialog .dialog-header h2, #reading-dialog #reading-heading { margin:0; font-fami
   .detail-summary .edition-actions { flex-direction:column; gap:4px; }
   .detail-summary #write-search-entry { padding-inline:7px; }
 }
+
+/* Keep reading records and sync available without adding bottom tabs. */
+.header-inner .header-tools { margin-left:auto; display:flex; flex:none; align-items:center; gap:16px; }
+.header-tools .journal-link,.header-tools #open-history { display:inline-flex; align-items:center; min-height:44px; color:var(--accent); font-size:14px; margin:0; padding:0; min-width:0; font-weight:550; }
+.header-tools .journal-link:focus-visible,.header-tools #open-history:focus-visible { outline-offset:-2px; }
+.reader-shelf .reading-groups { display:grid; grid-template-columns:1fr 1.34fr .83fr; border-radius:var(--edge); background:var(--accent-wash); padding:3px; gap:2px; }
+.reading-groups button { display:flex; align-items:center; justify-content:center; gap:6px; padding:2px 4px; font-size:16px; min-height:42px; font-weight:650; color:var(--accent); border-radius:var(--edge); }
+.reading-groups button[aria-pressed=true] { background:var(--accent); color:var(--on-accent); }
+.reading-groups span { font-size:13px; font-variant-numeric:tabular-nums; }
+.reader-shelf .shelf-display-tools { margin-block:6px; }
+.reader-shelf .shelf-display-tools #shelf-progress, .reader-shelf .check-help { color:var(--secondary); font-size:12px; line-height:1.4; margin:0; border:none; padding:0; }
+.reader-shelf .check-help summary { cursor:pointer; color:var(--accent); min-height:24px; line-height:24px; }
+.reader-shelf .check-help p { padding:4px 0; }
+.reader-shelf #shelf-refresh { display:inline-flex; width:auto; align-items:center; justify-content:center; gap:5px; min-height:40px; font-size:13px; padding:5px 8px; flex:none; white-space:nowrap; border:1px solid var(--line); }
+.reader-shelf #shelf-refresh span { display:inline; }
+.reader-shelf #shelf-refresh:disabled { color:var(--secondary); }
+.reader-shelf .catalog-list:has(#shelf-empty:not([hidden])) .reading-groups { display:none; }
+@media (max-width:760px) {
+  .site-header .header-inner { gap:12px; }
+  .header-inner .header-tools { gap:12px; }
+  .header-tools .journal-link, .header-tools #open-history { font-size:13px; }
+  .reader-shelf .reading-groups button { font-size:15px; min-height:38px; }
+  .reader-shelf .shelf-display-tools { margin:2px 0; }
+  .reader-shelf .shelf-display-tools > div > #shelf-progress { margin-top:2px; }
+  .reader-shelf .shelf-display-tools:has(.check-help[open]) { align-items:flex-start; }
+  .reader-shelf .shelf-filters button { font-size:13px; min-height:34px; padding:3px 0; }
+}
+@media (max-width:380px) {
+  .site-header .header-inner,.header-inner .header-tools { gap:8px; }
+  .header-inner #archive-open,.header-inner .sources-trigger { font-size:12px; padding-inline:0; }
+  .header-inner #archive-open svg,.header-inner .sources-trigger svg { display:none; }
+  .reader-shelf .reading-groups button { font-size:14px; gap:3px; }
+  .reader-shelf #shelf-refresh { padding-inline:5px; font-size:12px; }
+  .reader-shelf .shelf-filters button { font-size:12px; }
+}
+.reader-shelf .shelf-results-heading .reading-groups { flex:1; max-width:540px; }
+.reader-shelf .shelf-results-heading > div:first-child { margin-right:0; }
+@media(max-width:760px) {
+  .reader-shelf .shelf-results-heading { position:static; padding-block:1px; }
+  .reader-shelf .shelf-results-heading .reading-groups { order:3; flex-basis:100%; }
+  .reader-shelf .shelf-results-heading > div:first-child { margin-right:auto; }
+  .reader-shelf .shelf-book { padding-block:5px; }
+  .reader-shelf .shelf-lane-heading .section-toggle { min-height:34px; }
+}
+@media(max-width:376px) {
+  .reader-shelf .shelf-results-heading > div:first-child { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+  .reader-shelf .shelf-results-heading > div:first-child:focus-within { position:static; clip-path:none; width:auto; height:auto; }
+  .reader-shelf .shelf-results-heading .reading-groups { order:0; flex-basis:0; min-width:0; grid-template-columns:1fr 1.5fr .7fr; padding:2px; }
+  .reader-shelf .reading-groups button { font-size:13px; padding-inline:1px; letter-spacing:-.045em; white-space:nowrap; }
+  .reader-shelf .reading-groups span { display:none; }
+  .reader-shelf #reading-trigger { padding:0; width:36px; min-width:36px; font-size:0; gap:0; justify-content:center; }
+  .reader-shelf #reading-trigger .glyph { width:18px; height:18px; }
+  .reader-shelf #toggle-all-ratings { min-width:42px; padding-inline:1px; }
+  .reader-shelf #reading-dialog .shelf-filters { padding-bottom:4px; gap:3px; }
+}
+.reader-shelf #shelf-refresh { display:grid; grid-template-columns:18px auto; gap:0 5px; padding-block:3px; line-height:1.3; font-size:12px; }
+.reader-shelf #shelf-refresh svg { grid-row:1 / 3; }
+.reader-shelf #shelf-refresh strong { font-weight:650; }

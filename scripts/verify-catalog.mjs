@@ -31,9 +31,9 @@ try {
   const params = new URL(page.url()).searchParams;
   assert.equal(params.get('author'), '앨런 레비');
   assert.equal(params.get('isbn'), '9791175772892');
-  await expect(page.locator('#rating-grid li:visible')).toHaveCount(1);
+  await expect(page.locator('#rating-grid .rating-card:visible')).toHaveCount(1);
   await page.locator('#rating-missing').click();
-  await expect(page.locator('#rating-grid li:visible')).toHaveCount(8);
+  await expect(page.locator('#rating-grid .rating-card:visible')).toHaveCount(8);
   await expect(page.locator('#rating-grid')).toContainText('응답 지연');
 
   await page.goto(origin + '/search?' + new URLSearchParams({ q: '바이브', author: '애덤 그랜트', isbn: '9788947503396' }));
@@ -42,11 +42,14 @@ try {
   await page.locator('#save-search-feedback a').click();
   await page.locator('#recent-toggle').click();
   await expect(page.locator('#book-exhibit a').first()).toHaveAccessibleName('바이브');
+  // 합성 소장 정보의 보조 필터는 좁은 화면에서 상태 메뉴에 있다.
+  await page.locator('#reading-trigger').click();
   await expect(page.locator('[data-view="all"]')).toHaveAccessibleName('전체 2권');
   await page.locator('[data-view="sam"]').click();
+  await page.locator('#reading-dialog form button').click();
   await expect(page.locator('#filter-empty')).toBeVisible();
   await page.locator('#show-all-books').click();
-  await expect(page.locator('[data-view="all"]')).toBeFocused();
+  await expect(page.locator('#reading-trigger')).toBeFocused();
   await expect(page.locator('.shelf-book')).toHaveCount(2);
   assert.deepEqual(errors, []);
   console.log('Catalogue editions, rating disclosure, shelf registration and filter focus verified.');

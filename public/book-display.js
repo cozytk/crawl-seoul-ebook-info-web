@@ -85,6 +85,7 @@ export function displayBooks(gallery, titles, sourceFor = () => null) {
     const link = document.createElement('a');
     link.href = book.href;
     link.title = book.title;
+    link.setAttribute('aria-label', book.title);
     link.append(jacket(book.title, book.url, 'display-cover'));
     const caption = document.createElement('span');
     caption.className = 'display-caption';

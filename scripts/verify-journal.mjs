@@ -51,7 +51,7 @@ for (const engine of [chromium,webkit]) {
       }
       await page.goto('/');
       await expect($('#shelf-refresh')).toBeEnabled();
-      await press('.header-actions .journal-link');
+      await press('.header-tools .journal-link');
       await expect($('#quick')).toBeEnabled();
       await audit('empty');
       const before = calls;
@@ -140,7 +140,8 @@ for (const engine of [chromium,webkit]) {
       assert.equal(calls,before,'journal API activity');
       assert.ok(await page.evaluate(m=>!JSON.stringify(localStorage).includes(m) && !JSON.stringify(sessionStorage).includes(m),marker));
       await page.goto('/');
-      await expect($('#shelf-refresh')).toBeEnabled();
+      await expect($('[data-category=archived] .shelf-book:visible')).toHaveCount(1);
+      await expect($('#shelf-refresh')).toBeDisabled();
       await expect($('.shelf-book:visible')).toHaveCount(1);
       await press('.shelf-book:visible summary');
       await press('[data-action=journal]:visible');

@@ -122,9 +122,11 @@ for (const engine of [chromium, webkit]) {
       await toggle.click();
       await expect(list).toBeHidden();
       if (width===390) {
-        const duplicate=$('.shelf-sam .shelf-rating-list');
-        await expect(duplicate).toHaveCount(1);
-        await expect(duplicate).toBeHidden();
+        // 합성 응답에 유료 옵션이 있어도 한 권은 한 번만 표시한다.
+        await expect($('.shelf-sam .shelf-rating-list')).toHaveCount(0);
+        await $('[data-view=sam]').click();
+        await expect($('.shelf-sam .shelf-rating-list')).toHaveCount(1);
+        await expect($('.shelf-sam .shelf-rating-list')).toBeHidden();
         await $('[data-view=available]').click();
         await expect(all).toHaveText('평점 모두 펼치기');
         await $('[data-view=all]').click();
@@ -142,7 +144,7 @@ for (const engine of [chromium, webkit]) {
       await entry.click();await saveText('읽고 또 읽기');
       await expect(list).toBeHidden();
       await all.click();
-      await expect($('.shelf-rating-list:visible')).toHaveCount(width===390 ? 3 : 2);
+      await expect($('.shelf-rating-list:visible')).toHaveCount(2);
       assert.equal(before,availabilityRequests,'toggling issued an availability request');
       await entry.click();await $('#reason-delete').click();await $('#reason-keep').click();
       await page.keyboard.press('Escape');

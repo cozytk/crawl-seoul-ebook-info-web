@@ -28,9 +28,11 @@
         <nav class="header-actions" aria-label="주 메뉴">
           <a href="/" class="button shelf-nav" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 5h5v15H4zM9 4h5v16H9zM16 5l4 14M4 15h5"/></svg>내 책장</a>
           <a href="/search" class="button button-quiet"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>책 검색</a>
-          <a href="/journal.html" class="button button-quiet journal-link"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M13 4H4v16h16v-9M9 15l1-4L19 2l3 3-9 9z"/></svg>독서 기록</a>
-          <button type="button" id="open-history" aria-haspopup="dialog" class="button button-quiet" aria-label="기록과 동기화"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2"/></svg><span>기록과 동기화</span></button>
         </nav>
+        <div class="header-tools">
+          <a href="/journal.html" class="journal-link">독서 기록</a>
+          <button type="button" id="open-history" aria-haspopup="dialog" aria-label="검색 기록과 책장 동기화" title="검색 기록과 책장 동기화">동기화</button>
+        </div>
         <button type="button" class="text-button" id="archive-open" aria-haspopup="dialog" aria-controls="list-archive"><svg aria-hidden="true" viewBox="0 0 16 18" fill="none"><path d="M3 2h10v14l-5-3-5 3z" stroke-width="1.5" stroke-linejoin="round"/></svg>추천 리스트</button>
       </div>
     </header>
@@ -75,9 +77,13 @@
       <section class="catalog-list" aria-labelledby="shelf-results">
         <div class="shelf-results-heading">
           <div><h2 id="shelf-results"><a href="#shelf-top" title="책장 맨 위로">내 책장 <span id="shelf-count"></span></a></h2></div>
+          <nav class="reading-groups" aria-label="읽을 책 분류">
+            <button type="button" data-group="current" aria-pressed="false">읽을 책 <span></span></button>
+            <button type="button" data-group="wanted" aria-pressed="false">읽고 싶은 책 <span></span></button>
+            <button type="button" data-group="all" aria-pressed="true">전체 <span></span></button>
+          </nav>
           <button id="toggle-all-ratings" type="button" title="10점 환산 · 괄호는 리뷰와 짧은평의 합계 또는 평가 수" hidden><span>평점 모두 접기</span></button>
           <button id="reading-trigger" type="button" aria-haspopup="dialog" aria-controls="reading-dialog">읽을 예정</button>
-          <button aria-label="전체 새로 확인" id="shelf-refresh" class="button shelf-refresh" type="button" disabled><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg><span>전체 새로 확인</span></button>
           <div id="shelf-change" hidden>
             <p role="status"></p>
             <button type="button" class="text-button" id="shelf-undo" hidden>삭제 취소</button>
@@ -94,24 +100,34 @@
           </div>
           <div class="reading-options">
             <label><input type="checkbox" value="planned" autocomplete="off" checked />읽을 예정</label>
-            <label><input type="checkbox" value="reserved" autocomplete="off" />예약 중</label>
-            <label><input type="checkbox" value="borrowed" autocomplete="off" />대출 중</label>
-            <label><input type="checkbox" value="reading" autocomplete="off" />읽는 중</label>
-            <label><input type="checkbox" value="paused" autocomplete="off" />보류</label>
-            <label><input type="checkbox" value="read" autocomplete="off" />읽음</label>
-            <label><input type="checkbox" value="stopped" autocomplete="off" />중단</label>
+            <label><input type="checkbox" value="reserved" autocomplete="off" checked />예약 중</label>
+            <label><input type="checkbox" value="borrowed" autocomplete="off" checked />대출 중</label>
+            <label><input type="checkbox" value="reading" autocomplete="off" checked />읽는 중</label>
+            <label><input type="checkbox" value="paused" autocomplete="off" checked />보류</label>
+            <label><input type="checkbox" value="read" autocomplete="off" checked />읽음</label>
+            <label><input type="checkbox" value="stopped" autocomplete="off" checked />중단</label>
           </div>
         </fieldset>
         <h3>이용 상태</h3>
         <nav class="shelf-filters" aria-label="책장 이용 상태 필터">
           <button type="button" data-view="all" aria-pressed="true">전체<span class="filter-count" aria-hidden="true"></span></button>
-          <button type="button" data-view="available" aria-pressed="false">이용 가능<span class="filter-count" aria-hidden="true"></span></button>
-          <button type="button" data-view="waiting" aria-pressed="false">기다리는 책<span class="filter-count" aria-hidden="true"></span></button>
+          <button type="button" data-view="available" aria-pressed="false">바로 이용<span class="filter-count" aria-hidden="true"></span></button>
+          <button type="button" data-view="waiting" aria-pressed="false">대기·대차<span class="filter-count" aria-hidden="true"></span></button>
           <button type="button" data-view="sam" aria-pressed="false">SAM 유료<span class="filter-count" aria-hidden="true"></span></button>
         </nav>
         <div class="shelf-display-tools">
-          <div><p id="shelf-progress" role="status"></p><p id="watch-status" class="watch-status" role="status"></p></div>
-
+          <div>
+            <p id="shelf-progress" role="status"></p>
+            <p id="watch-status" class="watch-status" role="status"></p>
+            <details class="check-help">
+              <summary id="last-check">확인 주기</summary>
+              <p>읽을 책은 대출 중·읽는 중, 읽고 싶은 책은 읽을 예정·예약 중이에요.</p>
+              <p id="refresh-hint">현재 조건의 조회 대상만 도서관 대출·예약을 다시 확인해요. 대출 중·보류·읽음·중단은 제외해요.</p>
+              <p>앱을 보는 동안 대기·상호대차는 30분, 바로 대출은 6시간이 지나면 확인해요. 실패하면 잠시 뒤 다시 시도해요.</p>
+              <p>저장된 결과와 캐시는 새 확인에 포함하지 않아요. 책별 시각과 다시 확인은 더보기에서 볼 수 있어요.</p>
+            </details>
+          </div>
+          <button aria-describedby="refresh-hint" id="shelf-refresh" class="button shelf-refresh" type="button" disabled><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg><span>이 목록</span><strong>대출·예약 확인</strong></button>
         </div>
         </aside><div class="shelf-sections">
         <p id="filter-empty" class="shelf-empty" hidden><span id="filter-empty-message">이 상태에 해당하는 책이 없습니다.</span> <button type="button" class="text-button" id="show-all-books">전체 보기</button></p>
