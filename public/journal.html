@@ -55,6 +55,10 @@
   <dialog id="editor" aria-labelledby="edit-title">
     <div class="line"><h2 id="edit-title">기록 쓰기</h2><button type="button" id="cancel-edit">취소</button></div>
     <form id="draft" autocomplete="off">
+      <div id="fixed-book" hidden>
+        <strong id="fixed-title"></strong>
+        <span id="fixed-author"></span>
+      </div>
       <div id="writing">
         <div class="line"><label for="quote">구절</label><button type="button" id="paste">붙여넣기</button></div>
         <textarea id="quote" rows="4" maxlength="50000" placeholder="라이브 텍스트나 전자책에서 복사한 구절" spellcheck="false"></textarea>
@@ -71,7 +75,7 @@
       </div>
       <div id="annotation">
         <label>내 메모<textarea id="memo" rows="3" maxlength="50000" placeholder="메모만 남겨도 돼요." spellcheck="false"></textarea></label>
-        <div class="location">
+        <div class="location" id="location-fields">
           <select id="kind" aria-label="위치 종류"><option value="page">페이지</option><option value="position">위치</option></select>
           <input id="location" aria-label="페이지 또는 위치" maxlength="500" placeholder="선택 사항" />
         </div>

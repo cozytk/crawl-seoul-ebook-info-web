@@ -146,6 +146,12 @@ for (const engine of [chromium,webkit]) {
       await press('[data-action=journal]:visible');
       await expect($('#selected')).toHaveText(book.title);
       await expect($('article')).toHaveCount(2);
+      await expect($('#fixed-title')).toHaveText(book.title);
+      await expect($('#fixed-author')).toHaveText(book.author);
+      await expect($('#choose')).toBeHidden();
+      await expect($('#editor')).not.toContainText(book.isbn);
+      await audit('fixed');
+      await press('#cancel-edit');
       await press('#back');
       await press('[data-filter=""]');
       await press('#quick');

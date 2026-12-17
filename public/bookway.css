@@ -735,3 +735,10 @@ dialog .dialog-header h2, #reading-dialog #reading-heading { margin:0; font-fami
 @media(max-width:359px) {
   .header-inner .header-actions #open-history { padding-inline:0; font-size:11px; }
 }
+
+.detail-summary .edition-actions { display:flex; align-items:stretch; flex-wrap:nowrap; gap:6px; }
+.detail-summary #write-search-entry { color:var(--accent); background:var(--accent-wash); padding-inline:14px; }
+@media (max-width:760px) {
+  .detail-summary .edition-actions { flex-direction:column; gap:4px; }
+  .detail-summary #write-search-entry { padding-inline:7px; }
+}

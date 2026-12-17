@@ -1,3 +1,4 @@
+import { connectJournal } from './journal-link.js';
 import { icon, mountPageControls } from './controls.js';
 import { readReasons, reasonButton } from './shelf-reason.js';
 import { sectionToggle, setDisclosure, setDisclosureGroup } from './disclosure.js';
@@ -583,13 +584,10 @@ function renderBook(book, showPaid) {
   ratingLink.setAttribute('aria-label',name+' '+ratingLink.textContent);
   links.append(ratingLink);
   const reason = reasons.get(key)?.text;
-  const journal = textLink('독서 기록','/journal.html#shelf');
+  const journal = textLink('독서 기록','/journal.html');
   journal.dataset.action = 'journal';
   journal.setAttribute('aria-label',name+' 독서 기록');
-  journal.addEventListener('click',() => {
-    try { sessionStorage.setItem('bookway:selection',JSON.stringify(book)); }
-    catch { /* The journal still allows manual selection. */ }
-  });
+  connectJournal(journal,() => ({ shelf:book }));
   links.prepend(journal);
   links.prepend(reasonButton(key, name, reason, displayedScope, true));
   actions.append(bookManagement(book, name, links, detailsBox));

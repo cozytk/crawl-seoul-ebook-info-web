@@ -1,7 +1,9 @@
+import { consumeJournalSelection } from './journal-link.js';
+import { normalizeIsbn } from './book-identity.js';
 import { loadShelf } from './shelf-local.js';
 import { shelfBook, readingStatus } from './shelf-books.js';
 import { entryCount, label, matchesEntry, matchingBooks, MAX_BYTES, previewImport,
-  saveEntry, sources, statuses } from './journal-model.js';
+  isMillieLocator, visibleLocation, resolveJournalBook, saveEntry, sources, statuses } from './journal-model.js';
 import { openJournal, snapshot } from './journal-store.js';
 
 const $ = id => document.getElementById(id);
@@ -74,7 +76,7 @@ function openBook(id,query = '') {
   $('catalog').hidden = true;
   $('detail').hidden = false;
   $('selected').textContent = book.title;
-  $('metadata').textContent = [book.author,book.edition,bookInfo(book)].filter(Boolean).join(' · ');
+  $('metadata').textContent = [book.author,!normalizeIsbn(book.edition) && book.edition,bookInfo(book)].filter(Boolean).join(' · ');
   $('within').value = query;
   renderEntries();
   $('selected').focus();
@@ -89,7 +91,7 @@ function renderEntries() {
   if (!entries.length) list.append(el('p',book.entries.length ? '검색 결과가 없어요.' : '저장한 구절과 메모가 여기에 표시돼요.'));
   for (const entry of entries) {
     const item = el('article','');
-    const loc = entry.location && (entry.kind === 'page' ? entry.location+'쪽' : entry.location);
+    const loc = visibleLocation(entry);
     item.append(el('small',[sources[entry.source],entry.date,loc].filter(Boolean).join(' · ')));
     if (entry.quote) item.append(el('blockquote',entry.quote));
     if (entry.memo) item.append(el('p',entry.memo,'memo'));
@@ -130,7 +132,7 @@ $('remove-book').onclick = async () => {
 };
 
 // A shelf book is copied only on Save. No journal data flows back to the shelf.
-let editing, bookOnly, choices, initial, editSession = 0;
+let editing, bookOnly, fixedBook, choices, initial, editSession = 0;
 function shelfChoice(value) {
   const book = shelfBook(value);
   const status = readingStatus(value);
@@ -138,10 +140,11 @@ function shelfChoice(value) {
     status:Object.hasOwn(statuses,status) ? status : 'unknown', review:!book.isbn };
 }
 function chooseBook() {
-  const book = choices.get(value('which'));
-  const manual = value('which') === 'new';
+  const book = fixedBook || choices.get(value('which'));
+  const manual = !fixedBook && value('which') === 'new';
   $('identity').hidden = !(manual || bookOnly);
   $('title').required = !$('identity').hidden;
+  for (const id of ['title','author','edition']) $(id).disabled = $('identity').hidden;
   for (const id of ['title','author','edition','start','end']) $(id).value = book?.[id] || '';
   $('state').value = book?.status || 'unknown';
   $('review').checked = book?.review || false;
@@ -155,6 +158,7 @@ function edit(book,entry = null,info = false) {
   editSession++;
   editing = entry;
   bookOnly = info;
+  fixedBook = book;
   $('draft').reset();
   $('editor').scrollTop = 0;
   $('edit-title').textContent = info ? '책 정보와 독서 날짜' : entry ? '기록 수정' : '기록 쓰기';
@@ -162,13 +166,28 @@ function edit(book,entry = null,info = false) {
   $('quote').value = entry?.quote || '';
   $('memo').value = entry?.memo || '';
   $('kind').value = entry?.kind || 'page';
-  $('location').value = entry?.location || '';
+  const internal = isMillieLocator(entry);
+  $('location-fields').hidden = internal;
+  $('location').value = internal ? '' : entry?.location || '';
   $('draft-error').textContent = $('paste-help').textContent = '';
+  $('fixed-book').hidden = !fixedBook || info;
+  $('fixed-title').textContent = book?.title || '';
+  $('fixed-author').textContent = book?.author || '저자 정보 없음';
+  $('which').disabled = $('choose').hidden = Boolean(fixedBook);
+  $('which').required = !fixedBook;
+  $('narrow').hidden = true;
+  if (!fixedBook) populatePicker();
+  chooseBook();
+  initial = draftValues();
+  $('editor').showModal();
+  if (info) $('title').focus();
+  else $('quote').focus();
+}
+function populatePicker() {
   const picker = $('which');
   picker.replaceChildren(new Option('책을 선택하세요',''),new Option('＋ 새 책 직접 입력','new'));
-  picker.disabled = Boolean(info || entry);
   choices = new Map();
-  const group = (label,items) => {
+  function group(label,items) {
     if (!items.length) return;
     const opt = document.createElement('optgroup');
     opt.label = label;
@@ -179,19 +198,12 @@ function edit(book,entry = null,info = false) {
       opt.append(new Option(name(item),key));
     }
     picker.append(opt);
-  };
-  const shelf = loadShelf().map(shelfChoice).filter(candidate => !candidate.edition ||
-    !books().some(b => b.source === 'shelf' && b.title === candidate.title && b.edition === candidate.edition));
-  if (book && !book.id) book = shelf.find(b => name(b) === name(book));
+  }
   group('독서 기록',books());
-  group('내 책장 · 별도 기록으로 추가',shelf);
-  picker.value = [...choices].find(([,b]) => b === book)?.[0] ?? '';
-  $('narrow').hidden = picker.disabled || choices.size < 8;
-  chooseBook();
-  initial = draftValues();
-  $('editor').showModal();
-  if (info) $('title').focus();
-  else $('quote').focus();
+  group('내 책장 · 별도 기록으로 추가',loadShelf().map(shelfChoice).filter(
+    candidate => !resolveJournalBook(books(),candidate).id));
+  picker.value = '';
+  $('narrow').hidden = choices.size < 8;
 }
 function draftValues() {
   return JSON.stringify([...$('draft').elements].map(n => [n.value,n.checked]));
@@ -201,7 +213,13 @@ function cancelEdit() {
 }
 $('cancel-edit').onclick = cancelEdit;
 $('editor').oncancel = event => { event.preventDefault(); cancelEdit(); };
-$('editor').onclose = () => { $('draft').reset(); $('which').replaceChildren(); };
+$('editor').onclose = () => {
+  if ($('editor').open) return;
+  $('draft').reset();
+  $('which').replaceChildren();
+  $('fixed-title').textContent = $('fixed-author').textContent = '';
+  fixedBook = editing = choices = null;
+};
 $('which').onchange = chooseBook;
 $('narrow').oninput = () => {
   const picker = $('which');
@@ -239,21 +257,23 @@ $('draft').onsubmit = async event => {
   if (busy) return;
   $('save').disabled = true;
   try {
-    const prior = choices.get(value('which'));
+    const prior = fixedBook || choices.get(value('which'));
     const identity = $('identity').hidden ? prior : {
       title:value('title').trim(),author:value('author').trim(),edition:value('edition').trim()
     };
     if (!identity?.title) throw Error('기록할 책을 지정해 주세요.');
-    let book = { id:crypto.randomUUID(),entries:[],source:'local',...prior,...identity,
+    const id = prior?.id || (fixedBook && prior.source === 'local' ? 'catalog_' : '') + crypto.randomUUID();
+    let book = { entries:[],source:'local',...prior,...identity,id,
       status:value('state'),start:value('start'),end:$('end').disabled ? '' : value('end'),review:$('review').checked };
-    if (!prior?.id && books().some(b => b.title === book.title)) {
+    if (!fixedBook && !prior?.id && books().some(b => b.title === book.title)) {
       if (!confirm('같은 제목이 있어요. 별도 판본으로 추가할까요? 기존 기록에 이어 쓰려면 취소 후 독서 기록에서 선택하세요.')) return;
       book.review = true;
     }
     const quote = value('quote'), memo = value('memo');
     if (!bookOnly && (editing || quote.trim() || memo.trim())) {
       book = saveEntry(book,{ id:editing?.id || crypto.randomUUID(), source:editing?.source || 'local',
-        quote,memo,kind:value('kind'),location:value('location').trim(),date:editing?.date ?? today() });
+        quote,memo,kind:isMillieLocator(editing) ? editing.kind : value('kind'),
+        location:isMillieLocator(editing) ? editing.location : value('location').trim(),date:editing?.date ?? today() });
     } else if (!bookOnly && book.status === 'unknown' && !book.start) {
       throw Error('구절, 메모 또는 독서 상태를 남겨 주세요.');
     }
@@ -342,24 +362,19 @@ async function start() {
     $('notice').textContent = '이 브라우저의 기록을 열 수 없어요. 저장 권한을 확인한 뒤 다시 시도해 주세요.';
     return;
   }
-  if (location.hash === '#shelf') {
+  const hash = location.hash;
+  if (hash === '#shelf' || hash.startsWith('#write-')) {
     history.replaceState(null,'',location.pathname);
-    let choice;
-    try {
-      const raw = sessionStorage.getItem('bookway:selection');
-      sessionStorage.removeItem('bookway:selection');
-      choice = loadShelf().find(b => JSON.stringify(b) === raw);
-    } catch { /* User can still choose a book manually. */ }
-    if (!choice) return edit();
-    const candidate = shelfChoice(choice);
-    const related = books().filter(b => b.title === candidate.title);
-    const exact = related.find(b => b.source === 'shelf' && candidate.edition && b.edition === candidate.edition);
-    if (exact) return openBook(exact.id);
-    if (related.length) {
-      $('query').value = candidate.title;
-      renderList();
-      $('notice').textContent = '같은 제목이 있어요. 판본을 확인하거나 기록 쓰기로 새로 추가하세요.';
-    } else edit(candidate);
+    const choice = consumeJournalSelection(hash);
+    if (!choice) {
+      $('notice').textContent = '선택한 책을 확인할 수 없어요. 원래 책에서 다시 열어 주세요.';
+      return;
+    }
+    const candidate = shelfChoice(choice.shelf ?? choice.search);
+    if (choice.search) candidate.source = 'local';
+    const target = resolveJournalBook(books(),candidate);
+    if (target.id) openBook(target.id);
+    edit(target);
   }
 }
 start();

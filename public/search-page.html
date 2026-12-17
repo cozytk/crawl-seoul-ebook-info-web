@@ -84,7 +84,10 @@
         <header class="detail-summary">
           <span id="detail-jacket" hidden></span>
           <div><h2 id="detail-title" tabindex="-1"></h2><p id="detail-author"></p></div>
-          <button id="save-search-title" class="button button-primary" type="button">책장에 담기</button>
+          <span class="edition-actions">
+            <button id="save-search-title" class="button button-primary" type="button">책장에 담기</button>
+            <a id="write-search-entry" class="button button-quiet" href="/journal.html" aria-label="이 책에 기록" hidden>기록</a>
+          </span>
         </header>
         <p id="save-search-feedback" class="save-search-feedback" role="status" hidden></p>
         <nav class="detail-nav" aria-label="이 책의 정보"><a href="#availability-start">이용 방법</a><a href="#results-title">전체 소장처</a><a href="#reader-ratings">사이트별 평점</a><a href="#q" aria-label="검색창으로 이동"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20V4m-6 6 6-6 6 6"/></svg></a></nav>

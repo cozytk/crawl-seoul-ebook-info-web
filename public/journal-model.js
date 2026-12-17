@@ -1,3 +1,5 @@
+import { normalizeIsbn } from './book-identity.js';
+
 // The journal has its own file format. No entries or private books enter the shelf replica.
 export const FORMAT = 'bookway.journal.v1';
 export const MAX_BYTES = 12 * 1024 * 1024;
@@ -90,7 +92,35 @@ export function saveEntry(book, entry) {
 }
 
 export const label = b => [b.title,b.author,b.edition].filter(Boolean).join(' · ');
-export const matchesEntry = (e,query) => [e.quote,e.memo,e.location].some(s => norm(s).includes(norm(query)));
+// Only the location field of a Millie position may contain a machine locator.
+// The persisted value still participates in backup, restore and deduplication.
+export function isMillieLocator(entry) {
+  return entry?.source === 'millie' && entry.kind === 'position' &&
+    /^M\d+\[[^\]\r\n]+\.(?:x?html?|xml)[^\]\r\n]*\]!(?:\/\d+(?::\d+)?)+(?:,(?:\/\d+(?::\d+)?)+)*!?$/i.test(entry.location.trim());
+}
+export function visibleLocation(entry) {
+  if (!entry.location || isMillieLocator(entry)) return '';
+  return entry.kind === 'page' && /^\d+$/.test(entry.location) ? entry.location+'쪽' : entry.location;
+}
+export const matchesEntry = (e,query) => [e.quote,e.memo,visibleLocation(e)].some(s => norm(s).includes(norm(query)));
+
+// Journal detail already has a stable ID and bypasses this resolver entirely.
+// Catalogue and shelf links may reuse a unique exact edition. A title alone
+// cannot identify an imported book or a different author's edition.
+export function resolveJournalBook(books, candidate) {
+  const isbn = normalizeIsbn(candidate.edition);
+  const related = books.filter(b => norm(b.title) === norm(candidate.title));
+  const matches = related.filter(b => {
+    if (norm(b.author) !== norm(candidate.author)) return false;
+    if (isbn) return normalizeIsbn(b.edition) === isbn;
+    if (b.edition || candidate.edition) return false;
+    return candidate.source === 'shelf' ? b.source === 'shelf' :
+      b.source === 'local' && b.id.startsWith('catalog_') && Boolean(b.author);
+  });
+  if (matches.length === 1) return matches[0];
+  // No reliable match. Keep a separate record, without modifying prior books.
+  return { ...candidate, review:candidate.review || related.length > 0 };
+}
 export function matchingBooks(books,query,filter) {
   return books.filter(b => (!filter || (filter === 'review' ? b.review : b.status === filter)) &&
     (norm(label(b)).includes(norm(query)) || b.entries.some(e => matchesEntry(e,query))));

@@ -1,3 +1,4 @@
+import { connectJournal } from './journal-link.js';
 import { icon, mountPageControls } from './controls.js';
 import { sectionToggle } from './disclosure.js';
 import { coverURL, displayBooks } from './book-display.js';
@@ -149,6 +150,9 @@ $('#cancel-search').addEventListener('click', () => {
   $('#q').focus();
 });
 $('#save-search-title').addEventListener('click', () => saveTitle(state.selection || state.query));
+for (const link of [$('#write-search-entry'),$('.header-actions .journal-link')]) {
+  connectJournal(link,() => state.selection && { search:state.selection });
+}
 $('#refresh-search').addEventListener('click', () => search(state.query, { preserve: true, fresh: true }));
 $('#share-search').addEventListener('click', async () => {
   const url = searchViewURL(location.href, state);
@@ -299,6 +303,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
   syncURL(historyMode);
   if (record) searchHistory.record(state.selection || query);
   $('#detail-title').textContent = query;
+  $('#write-search-entry').hidden = !state.selection;
   updateSaveButton();
   if (historyMode === 'push' && !preserve) {
     $('#detail-title').focus({ preventScroll: true });

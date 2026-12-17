@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyJournal, previewImport, validate, saveEntry, matchingBooks } from '../public/journal-model.js';
+import { emptyJournal, previewImport, validate, saveEntry, matchingBooks, visibleLocation, resolveJournalBook } from '../public/journal-model.js';
 
 const entry = { id:'row-1',source:'notion',quote:'가상 구절',memo:'<가상 메모>',date:'',kind:'page',location:'12' };
 const book = { id:'case-1',title:'가상 도서',author:'',edition:'',source:'notion',
@@ -55,4 +55,50 @@ test('large synthetic migration keeps every row on a second preview',() => {
   const second = previewImport(first.next,incoming);
   assert.equal(second.skipped.length,120);
   assert.deepEqual(first.next,incoming);
+});
+
+test('only an unambiguous edition is reused when entering from search or shelf',() => {
+  const b = { ...book,author:'가상 저자',edition:'978-1234567897',review:false };
+  const other = { ...b,id:'case-2',edition:'9781234567880',entries:[] };
+  const candidate = { title:b.title,author:b.author,edition:'9781234567897',source:'shelf',review:false };
+  for (const source of ['shelf','local']) {
+    const input = { ...candidate,source };
+    assert.equal(resolveJournalBook([other,b],input),b);
+    for (const patch of [{edition:other.edition},{author:'가상 공저자'},{edition:''},{author:''}]) {
+      const separate = resolveJournalBook([b],{ ...input,...patch });
+      assert.equal(separate.id,undefined);
+      assert.equal(separate.review,true);
+    }
+    const repeated = resolveJournalBook([b,{ ...other,edition:b.edition }],input);
+    assert.equal(repeated.id,undefined);
+    assert.equal(repeated.review,true);
+    assert.equal(resolveJournalBook([{ ...b,edition:'' }],{ ...input,edition:'' }).id,undefined);
+    assert.equal(resolveJournalBook([b],{ ...input,title:'가상 다른 도서' }).id,undefined);
+  }
+  const noISBN = { ...candidate,edition:'',review:true };
+  assert.equal(resolveJournalBook([{ ...noISBN,id:'s1' }],noISBN).id,'s1');
+  assert.equal(resolveJournalBook([{ ...noISBN,id:'s1' }],{ ...noISBN,author:'' }).id,undefined);
+  const search = { ...noISBN,source:'local' };
+  assert.equal(resolveJournalBook([{ ...search,id:'catalog_42' }],search).id,'catalog_42');
+  assert.equal(resolveJournalBook([{ ...search,id:'manual' }],search).id,undefined);
+});
+
+test('Millie EPUB coordinates are display-only exclusions, with raw location kept as a duplicate key',() => {
+  const location = 'M7[Demo/test99.xhtml/6]!/120:4,/120:11!';
+  const row = { ...entry,kind:'position',source:'millie',location };
+  const original = { ...book,entries:[row] };
+  assert.equal(visibleLocation(row),'');
+  assert.deepEqual(matchingBooks([original],'test99',''),[]);
+  for (const value of ['3장', '맺음말 42%', '77쪽', 'M2[가상 장]', '위치 '+location]) {
+    assert.equal(visibleLocation({ ...row,location:value }),value);
+  }
+  assert.equal(visibleLocation({ ...row,kind:'page',location:'77' }),'77쪽');
+  assert.equal(visibleLocation({ ...row,kind:'page',location:'77쪽' }),'77쪽');
+  assert.equal(visibleLocation({ ...row,source:'local' }),location);
+  assert.equal(visibleLocation({ ...row,kind:'page' }),location);
+  assert.throws(() => saveEntry(original,{ ...row,id:'e2' }),/이미/);
+  const next = saveEntry(original,{ ...row,id:'e2',location:location.replace('120:4','120:6') });
+  assert.equal(next.entries.length,2);
+  assert.deepEqual(previewImport(file(),file(next)).next,file(next));
+  assert.equal(row.location,location);
 });

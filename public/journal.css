@@ -79,3 +79,8 @@
 .journal #draft { scroll-padding-bottom:54px; }
 .journal #editor { scroll-padding-bottom:66px; }
 .journal #draft-error:not(:empty) { margin:0 0 10px; }
+
+.journal #fixed-book { padding:10px 12px; border-left:3px solid var(--accent); background:var(--accent-wash); border-radius:0 var(--edge) var(--edge) 0; }
+.journal #fixed-book > * { display:block; overflow-wrap:anywhere; line-height:1.45; }
+.journal #fixed-title { font-size:17px; letter-spacing:-.02em; }
+.journal #fixed-author { margin-top:3px; font-size:14px; color:var(--secondary); }
