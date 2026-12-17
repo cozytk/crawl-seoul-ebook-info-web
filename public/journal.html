@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#fbfaf6" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#15171e" media="(prefers-color-scheme: dark)" />
+  <title>독서 기록 — 책닿음</title>
+  <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/reading-desk.css" />
+  <link rel="stylesheet" href="/bookway.css" />
+  <link rel="stylesheet" href="/journal.css" />
+</head>
+<body class="journal">
+  <header>
+    <a href="/" class="brand"><img width="27" height="27" src="/imprint.svg?v=3" alt="" /><strong>책닿음</strong></a>
+    <a href="/" class="button button-quiet">내 책장</a>
+    <button type="button" id="files" aria-haspopup="dialog" disabled>가져오기 · 백업</button>
+  </header>
+  <main>
+    <div class="line"><h1>독서 기록</h1><button class="button button-primary" id="quick" disabled>＋ 기록 쓰기</button></div>
+    <p class="notice">이 브라우저에만 저장돼요. 동기화되지 않으니 기기를 옮기거나 브라우저 데이터를 지우기 전에 백업하세요.</p>
+    <p id="notice" role="status">기록을 열고 있어요…</p>
+    <noscript>독서 기록을 사용하려면 자바스크립트를 켜 주세요.</noscript>
+    <section id="catalog" aria-label="기록한 책" hidden>
+      <input id="query" type="search" aria-label="독서 기록 검색" placeholder="책 제목, 저자, 구절, 내 메모로 검색" autocomplete="off" />
+      <div id="filters" role="group" aria-label="독서 기록 필터">
+        <button data-filter="" aria-pressed="true">전체</button>
+        <button data-filter="reading" aria-pressed="false">읽는 중</button>
+        <button data-filter="read" aria-pressed="false">완독</button>
+        <button data-filter="review" aria-pressed="false">검토</button>
+      </div>
+      <div id="results" aria-live="polite"></div>
+      <div id="books"></div>
+    </section>
+    <section id="detail" aria-labelledby="selected" hidden>
+      <button id="back">‹ 기록 목록</button>
+      <h2 id="selected" tabindex="-1"></h2>
+      <p id="metadata"></p>
+      <div class="line">
+        <button id="edit-book">책 정보 · 날짜 수정</button>
+        <button id="add-note">＋ 이 책에 기록</button>
+      </div>
+      <input id="within" type="search" placeholder="이 책의 구절, 내 메모, 위치 검색" aria-label="이 책의 기록 검색" autocomplete="off" />
+      <p id="count" aria-live="polite"></p>
+      <div id="entries"></div>
+      <button id="remove-book" hidden>독서 기록에서 책 삭제</button>
+    </section>
+  </main>
+
+  <dialog id="editor" aria-labelledby="edit-title">
+    <div class="line"><h2 id="edit-title">기록 쓰기</h2><button type="button" id="cancel-edit">취소</button></div>
+    <form id="draft" autocomplete="off">
+      <div id="writing">
+        <div class="line"><label for="quote">구절</label><button type="button" id="paste">붙여넣기</button></div>
+        <textarea id="quote" rows="4" maxlength="50000" placeholder="라이브 텍스트나 전자책에서 복사한 구절" spellcheck="false"></textarea>
+        <p role="status" id="paste-help"></p>
+      </div>
+      <input id="narrow" type="search" placeholder="제목·저자로 선택 목록 좁히기" aria-label="기록할 책 찾기" hidden />
+      <label id="choose">기록할 책
+        <select id="which" required></select>
+      </label>
+      <div id="identity">
+        <label>책 제목<input id="title" maxlength="300" /></label>
+        <label>저자<input id="author" maxlength="300" /></label>
+        <label>판본<input id="edition" maxlength="300" placeholder="출판사, 판본 또는 ISBN" /></label>
+      </div>
+      <div id="annotation">
+        <label>내 메모<textarea id="memo" rows="3" maxlength="50000" placeholder="메모만 남겨도 돼요." spellcheck="false"></textarea></label>
+        <div class="location">
+          <select id="kind" aria-label="위치 종류"><option value="page">페이지</option><option value="position">위치</option></select>
+          <input id="location" aria-label="페이지 또는 위치" maxlength="500" placeholder="선택 사항" />
+        </div>
+      </div>
+      <details id="progress">
+        <summary>독서 상태와 날짜</summary>
+        <label>독서 상태
+          <select id="state">
+            <option value="unknown">미지정</option><option value="reading">읽는 중</option>
+            <option value="read">완독</option><option value="paused">보류</option><option value="stopped">중단</option>
+          </select>
+        </label>
+        <div class="dates">
+          <label>시작일<input id="start" type="date" /></label>
+          <label id="end-line">완독일<input id="end" type="date" /></label>
+        </div>
+        <p>날짜를 모르면 비워 두세요. 책장과 별도로 저장합니다.</p>
+        <label id="review-line"><input id="review" type="checkbox" /> 출처·판본 검토 필요</label>
+      </details>
+      <p id="draft-error" role="alert"></p>
+      <button id="save" type="submit" class="button button-primary">저장</button>
+    </form>
+  </dialog>
+
+  <dialog id="transfer" aria-labelledby="file-title">
+    <div class="line"><h2 id="file-title">가져오기 · 백업</h2><button id="close-files">닫기</button></div>
+    <p>책닿음 독서 기록 JSON 파일을 선택하세요. 파일은 이 브라우저에서만 열어요.</p>
+    <input id="file" aria-label="독서 기록 JSON 파일" type="file" accept=".json,application/json" />
+    <p id="file-info" role="status"></p>
+    <div id="preview" hidden>
+      <p>같은 식별자의 책은 기존 기록을 유지해요. 제목만 같은 책은 별도로 보관합니다.</p>
+      <details><summary>추가할 책과 검토 항목</summary><ul id="sample"></ul></details>
+      <button id="apply" class="button button-primary">이 기기에 가져오기</button>
+    </div>
+    <hr />
+    <h3>백업 파일</h3>
+    <p>백업에는 메모 원문이 포함돼요. 개인 기기의 로컬 폴더에 보관하세요. 전체 복원은 독서 기록이 비어 있는 브라우저에서 진행하세요.</p>
+    <button id="backup" class="button">JSON 백업 저장</button>
+  </dialog>
+  <script type="module" src="/journal.js"></script>
+</body>
+</html>

@@ -12,6 +12,7 @@
     "test": "node --test scripts/*.test.mjs",
     "verify:providers": "node scripts/verify-providers.mjs",
     "build": "next build",
+    "verify:journal": "node scripts/verify-journal.mjs",
     "verify:mobile": "node scripts/verify-mobile.mjs"
   },
   "dependencies": {

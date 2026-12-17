@@ -726,3 +726,12 @@ dialog .dialog-header h2, #reading-dialog #reading-heading { margin:0; font-fami
   .reader-shelf .shelf-book-info .book-access .check-signal::before { content:none; }
   .reader-shelf .shelf-book-info .book-access .check-signal { letter-spacing:-.06em; }
 }
+
+/* Four destinations share the existing bottom bar on narrow screens. */
+@media(max-width:940px) {
+  .header-inner .header-actions .button { padding-inline:4px; }
+  .header-inner .header-actions { gap:2px; }
+}
+@media(max-width:359px) {
+  .header-inner .header-actions #open-history { padding-inline:0; font-size:11px; }
+}

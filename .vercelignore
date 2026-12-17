@@ -25,3 +25,7 @@ __pycache__/
 .venv/
 .agents/
 .impeccable/
+
+# Personal journal imports and backups belong outside the project.
+*.bookway.json
+**/*.bookway.json

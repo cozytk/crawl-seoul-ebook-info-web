@@ -997,7 +997,9 @@ issueFilter.addEventListener('click', () => {
   issueFilter.setAttribute('aria-pressed', String(issueFilter.getAttribute('aria-pressed') !== 'true'));
   renderSources();
 });
-function openSources() {
+function openSources(event) {
+  // WebKit does not focus tapped buttons before opening a native dialog.
+  event?.currentTarget?.focus({ preventScroll:true });
   issueFilter.setAttribute('aria-pressed', 'false');
   renderSources();
   $('#sources-dialog').showModal();

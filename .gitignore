@@ -18,3 +18,7 @@ app/.well-known/
 next-env.d.ts
 /.swc
 .venv/
+
+# Personal journal imports and backups belong outside the project.
+*.bookway.json
+**/*.bookway.json
