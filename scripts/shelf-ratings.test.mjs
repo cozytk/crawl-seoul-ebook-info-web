@@ -23,6 +23,17 @@ test('only matching edition snapshots and source-verified scopes reach a shelf c
   assert.equal(displayEdition('데미안',other).isbn,undefined);
 });
 
+test('an ISBN-less Watcha listing stays bound to the exact verified shelf selection', () => {
+  const isbn = '9791141617776';
+  const row = {platform:'watcha',rating:3.5,rating_scale:5,rating_count:12,book_title:'테스트',author:'샘플',
+    selected_isbn:isbn,comparison_scope:'watcha_entry',url:'https://pedia.watcha.com/ko/contents/bTest'};
+  const check = patch => editionRatings({[isbn]:{version:2,data:{ratings:[{...row,...patch}]}}},{isbn});
+  assert.equal(check({}).length,1);
+  for (const changed of [{isbn:'9788937460449'}, {selected_isbn:'9788937460449'}, {author:''},
+    {url:'https://example.org/ko/contents/bTest'}, {rating_count:0}])
+    assert.deepEqual(check(changed),[]);
+});
+
 test('missing counts, real zeroes, reviews, short comments and votes remain distinct', () => {
   assert.equal(shelfRatingCount({rating_count:0}),'평가 0개');
   assert.equal(shelfRatingCount({review_count:555}),'평가 수 미제공');
@@ -39,7 +50,7 @@ test('shelf shows 10-point scores, sums only typed written counts, and keeps rea
   assert.equal(format({rating:8.25}).score,'8.3');
   assert.equal(format({rating:0}).score,'0');
   assert.equal(format({rating:5,rating_scale:5}).score,'10');
-  assert.equal(format({text_review_count:41,short_review_count:5,rating_count:400}).number,'46');
+  assert.equal(format({text_review_count:41,short_review_count:5,rating_count:400}).number,'400');
   assert.equal(format({text_review_count:36,short_review_count:1}).number,'37');
   assert.equal(format({text_review_count:0,short_review_count:0}).number,'0');
   assert.equal(format({short_review_count:5}).evidence,'짧은평 5개');

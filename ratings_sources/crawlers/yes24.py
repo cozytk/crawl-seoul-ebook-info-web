@@ -14,7 +14,7 @@ def original_author_for_isbn(isbn, expected_author=None):
         return None
     crawler = Yes24Crawler()
     url, _ = crawler.search_by_keyword(isbn)
-    if not url:
+    if not url or not isbn_matches(isbn, [crawler.book_isbn or ""]):
         return None
     soup = BeautifulSoup(crawler._fetch_html(url), "html.parser")
     for area in soup.select("#infoset_authorGrp .author_name"):
@@ -22,7 +22,8 @@ def original_author_for_isbn(isbn, expected_author=None):
             continue
         name = area.select_one(".lnk_author")
         alias = area.select_one(".name_other")
-        if name and alias:
+        if name and alias and (not expected_author or
+                author_matches(expected_author, name.get_text(" ", strip=True), strict_script=True)):
             return alias.get_text(" ", strip=True).strip("() ") or None
     return None
 

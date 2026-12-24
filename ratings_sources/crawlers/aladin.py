@@ -26,7 +26,14 @@ def parse_public_edition(html_text, isbn):
     byline = record.get("author") or []
     names = [entry["name"] for entry in (byline if isinstance(byline, list) else [byline])
              if isinstance(entry, dict) and entry.get("name")]
-    writer = ", ".join(names)
+    # JSON-LD sometimes lists the first writer only. Use the explicitly
+    # labelled author group from this product, never translators or blurbs.
+    credits = soup.select_one("li.Ere_sub2_title")
+    if credits:
+        authors, mark, _ = credits.get_text(strip=True).partition("(지은이)")
+        if mark and "(" not in authors:
+            names.extend(part.strip() for part in authors.split(",") if part.strip())
+    writer = ", ".join(dict.fromkeys(part.strip() for name in names for part in name.split(",")))
     if not title or not writer:
         return None
     aggregate = record.get("aggregateRating") or {}
@@ -44,8 +51,14 @@ def parse_public_edition(html_text, isbn):
     original_title = re.sub(r"\s*\(\d{4}년\)\s*$", "", re.split(r"[:：]", original.get_text(strip=True), 1)[1]).strip() if original else None
     roman_names = [part.strip() for name in names for part in name.split(",")
                    if re.fullmatch(r"[A-Za-zÀ-ž][A-Za-zÀ-ž .’'\-]+", part.strip())]
+    publication = soup.select_one('meta[itemprop="datePublished"]')
+    date = record.get("datePublished") or (publication and publication.get("content")) or ""
+    if original_title and re.search(r"[ぁ-ヿ一-龥]", original_title):
+        native_names = [part.strip() for part in writer.split(",") if re.fullmatch(r"[ぁ-ヿ一-龥々・ ]+", part.strip())]
+        roman_names = native_names or roman_names
     publisher = record.get("publisher")
     return {"title": title, "author": writer, "isbn": identifier["content"],
+            "year": str(date)[:4],
             "url": f"https://www.aladin.co.kr/shop/wproduct.aspx?ISBN={isbn}",
             "rating": score, "rating_count": ratings, "text_review_count": counts.get("리뷰"),
             "short_review_count": counts.get("100자평"), "original_title": original_title,
@@ -56,7 +69,28 @@ def public_edition(isbn):
     from .transport import active_transport
     def read():
         url = f"https://www.aladin.co.kr/shop/wproduct.aspx?ISBN={clean_isbn(isbn)}"
-        return parse_public_edition(AladinCrawler()._fetch_html(url), isbn)
+        crawler = AladinCrawler()
+        page = crawler._fetch_html(url)
+        edition = parse_public_edition(page, isbn)
+        if edition:
+            return edition
+        # Some ISBN links return the store home page (HTTP 200). Only
+        # follow a numeric product identifier on the same store, then
+        # revalidate the ISBN on the product page itself.
+        search = f"{crawler.base_url}/search/wsearchresult.aspx?SearchTarget=Book&SearchWord={clean_isbn(isbn)}"
+        results = BeautifulSoup(crawler._fetch_html(search), "html.parser")
+        for link in results.select(".ss_book_list a.bo3[href]")[:2]:
+            target = urllib.parse.urlsplit(link["href"])
+            if target.hostname not in (None, "www.aladin.co.kr") or target.path.lower() != "/shop/wproduct.aspx":
+                continue
+            product = urllib.parse.parse_qs(target.query).get("ItemId", [""])[0]
+            if not re.fullmatch(r"[0-9]{1,12}", product):
+                continue
+            detail = f"{crawler.base_url}/shop/wproduct.aspx?ItemId={product}"
+            candidate = parse_public_edition(crawler._fetch_html(detail), isbn)
+            if candidate:
+                return {**candidate, "url": detail}
+        return None
     transport = active_transport()
     return transport.memo(("aladin-public-edition", isbn), read) if transport else read()
 

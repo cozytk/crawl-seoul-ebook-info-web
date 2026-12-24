@@ -20,6 +20,7 @@ mountPageControls();
 const $ = (selector) => document.querySelector(selector);
 mountListArchive();
 $('#start-shelf').addEventListener('click', () => {
+  openPanel('find');
   $('#shelf-title').focus();
   $('#shelf-title').scrollIntoView({block:'center'});
 });
@@ -117,6 +118,42 @@ $('#reading-close').append(icon('close'));
 $('#reading-close').addEventListener('click', () => dialog.close());
 const readingTrigger = $('#reading-trigger');
 const changeBar = $('#shelf-change');
+const quickBar = $('.compare-bar');
+const toggleRatings = $('#toggle-all-ratings');
+const toggleHome = toggleRatings.parentElement;
+const panels = ['check','find','tools'];
+function openPanel(name) {
+  for (const id of panels) {
+    $('#'+id+'-toggle').setAttribute('aria-expanded', String(id === name));
+    document.body.classList.toggle('show-'+id,id === name);
+  }
+  if (name === 'find') input.focus();
+}
+$('#check-toggle').prepend(icon('refresh'));
+$('#tools-toggle').append(icon('more'));
+for (const id of panels) {
+  const button = $('#'+id+'-toggle');
+  button.addEventListener('click', () => openPanel(button.getAttribute('aria-expanded') === 'true' ? null : id));
+}
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.key !== 'Escape' || event.target.closest('dialog') || document.querySelector('dialog[open]')) return;
+  const trigger = quickBar.querySelector('[aria-expanded=true]');
+  if (trigger) { openPanel(null); trigger.focus(); }
+});
+$('.skip-link').addEventListener('click', () => openPanel('find'));
+function positionTools() {
+  if (mobile.matches) {
+    $('#tools-toggle').before(readingTrigger);
+    if (!smallScreen.matches) accessFilter.after(toggleRatings);
+    else toggleHome.append(toggleRatings);
+  } else {
+    openPanel(null);
+    changeBar.before(toggleRatings,readingTrigger);
+  }
+}
+mobile.addEventListener('change',positionTools);
+smallScreen.addEventListener('change',positionTools);
+positionTools();
 let changedKey;
 function placeFilter() {
   const activeMenu = document.querySelector('.shelf-book-management[open]');
@@ -639,9 +676,9 @@ function renderBook(book, showPaid) {
     let label = pending;
     if (entry) {
       const { provider, book:copy, route } = entry;
-      label = provider.providerId === 'millie' ? '밀리' : copy.localLibraryName || provider.providerName;
+      label = provider.providerId === 'millie' ? '밀리의 서재' : copy.localLibraryName || provider.providerName;
       if (route === 'sam') label += ' · 유료';
-      else if (provider.isExternalProvider) label += ' · 구독 필요';
+      else if (provider.isExternalProvider && provider.providerId !== 'millie') label += ' · 구독 필요';
       try {
         const url = new URL(copy.detailURL || provider.searchURL);
         if (['http:', 'https:'].includes(url.protocol)) {
@@ -686,9 +723,18 @@ function renderBook(book, showPaid) {
   const search = textLink('소장처 비교',titleLink.href);
   search.setAttribute('aria-label',name+' 소장처 비교');
   links.append(search);
-  const ratings = editionRatings(savedRatingRecords,displayEdition(book,sourceBook));
+  const edition = displayEdition(book,sourceBook);
+  const ratings = editionRatings(savedRatingRecords,edition);
+  const snapshot = savedRatingRecords[edition.isbn];
+  const sourceStates = snapshot?.version === 2 ? { ...snapshot.data?.statuses } : {};
+  if (snapshot?.version === 2) {
+    for (const old of snapshot.data?.ratings || []) {
+      if (old.rating_count === 0) sourceStates[old.platform] = 'unrated';
+    }
+  }
+  const hasLedger = ratings.length || Object.keys(sourceStates).length;
   const ratingURL = titleLink.href+'#reader-ratings';
-  if (ratings.length) detailsBox.append(element('p','score-key','10점 환산 · 괄호에는 리뷰와 짧은평의 합을, 둘 다 없으면 평가 수를 표시해요.'));
+  if (hasLedger) detailsBox.append(element('p','score-key','10점 기준 · 괄호는 평가 수, 글은 리뷰·짧은평 수입니다. 왓챠는 등록 도서 기준입니다.'));
   const ratingLink = textLink(ratings.length ? '평점 상세' : '평점 보기',ratingURL);
   ratingLink.dataset.action = ratings.length ? 'rating-detail' : 'ratings';
   ratingLink.setAttribute('aria-label',name+' '+ratingLink.textContent);
@@ -703,7 +749,13 @@ function renderBook(book, showPaid) {
   actions.append(bookManagement(book, name, links, detailsBox));
   row.append(actions);
   if (reason) row.append(reasonButton(key, name, reason, displayedScope));
-  if (ratings.length) row.append(shelfRatingSummary(ratings, key, name, ratingURL));
+  if (hasLedger) row.append(shelfRatingSummary(ratings, key, name, ratingURL, sourceStates));
+  else {
+    const lookup = textLink('평점 조회',ratingURL);
+    lookup.classList.add('rating-lookup');
+    lookup.setAttribute('aria-label',name+' 평점 조회');
+    row.append(lookup);
+  }
   return row;
 }
 
@@ -719,6 +771,7 @@ function updateRatingAction() {
   const label = anyOpen ? '평점 모두 접기' : '평점 모두 펼치기';
   allRatings.setAttribute('aria-label', label);
   allRatings.querySelector('span').textContent = label;
+  allRatings.setAttribute('aria-expanded',String(anyOpen));
 }
 allRatings.addEventListener('click', () => {
   setDisclosureGroup(shelfRatingViews, ratingToggles(), allRatings.dataset.next === 'open');
@@ -795,6 +848,10 @@ function renderFilters() {
     else if (errors) pieces.push('재시도 '+errors);
   } else pieces.push('대출 조회 대상 없음');
   const message = pieces.join(' · ');
+  const label = errors ? '오류 '+errors : checking ? complete.length+'/'+keys.length+' 확인 중' : latest ? formatCheckedAt(latest).slice(-5) : '갱신';
+  $('#check-toggle span').textContent = label;
+  $('#check-toggle').setAttribute('aria-label','대출·예약 갱신 현황 · '+message);
+  $('#check-toggle').classList.toggle('check-errors',Boolean(errors));
   const progress = $('#shelf-progress');
   if (progress.textContent !== message) progress.textContent = message;
   const lastCheck = $('#last-check');

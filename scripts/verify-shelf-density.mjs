@@ -13,11 +13,11 @@ const books=[
  {title:'경계로 지은 집',author:'김인정',isbn:'9791172135119'},
  {title:'오직 행동만이 삶을 바꾼다',author:'개리 비숍',isbn:'9788925567631'}
 ];
-const sources=['kyobo','yes24','aladin','sarak','watcha','goodreads'];
-const scores=[9.7,9.3,8.8,8.7,4.1,4];
-const counts=[{rating_count:41},{text_review_count:41,short_review_count:5},{text_review_count:36,short_review_count:1},{rating_count:92},{rating_count:317},{rating_count:3951}];
+const sources=['kyobo','yes24','aladin','sarak','watcha','goodreads','amazon','librarything'];
+const scores=[9.7,9.3,8.8,8.7,4.1,4,4.2,3.5];
+const counts=[{rating_count:41},{text_review_count:41,short_review_count:5},{text_review_count:36,short_review_count:1},{rating_count:92},{rating_count:317},{rating_count:3951},{rating_count:78570},{text_review_count:19}];
 const ratings=Object.fromEntries(books.map(({isbn,title},n)=>[isbn,{title,version:2,time:Date.now(),data:{ratings:sources.map((platform,i)=>({
-  isbn,platform,rating:scores[i]-n/10,rating_scale:i<4?10:5,comparison_scope:i===5?'work':'edition',...counts[i]
+  isbn,platform,rating:scores[i]-n/10,rating_scale:i<4?10:5,comparison_scope:i===6?'original_product':i>=5?'work':'edition',...counts[i]
 }))}}]));
 const note='독서 모임에서 사회를 바라보는 관점에 관해 이야기하기';
 const dir='test-results/dense-'+run;
@@ -25,9 +25,9 @@ await mkdir(dir,{recursive:true});
 for (const engine of [webkit,chromium]) {
  if (process.env.ENGINE && engine.name()!==process.env.ENGINE) continue;
  const browser=await engine.launch({...engine===chromium&&{executablePath:process.env.CHROMIUM_PATH}});
- try {for(const width of [390,320,1440]){
+ try {for(const width of [390,402,320,1440]){
  if(engine===webkit&&width>760)continue;
- const height=width===320?640:width===390?844:960;
+ const height=width===320?640:width===390?844:width===402?874:960;
  const context=await browser.newContext({baseURL,locale:'ko-KR',viewport:{width,height},hasTouch:width<760,isMobile:width<760,colorScheme:width===320?'dark':'light',reducedMotion:'reduce'});
  let availability=0,ratingRequests=0;const errors=[];
  await context.addInitScript(({books,ratings,note})=>{
@@ -57,12 +57,12 @@ for (const engine of [webkit,chromium]) {
  await p.goto('/',{waitUntil:'domcontentloaded'});
  await expect(rows).toHaveCount(5,{timeout:18000});await expect($('#shelf-refresh')).toBeEnabled();
  await expect(first.locator('.book-reason')).toHaveText(note);
- await expect(first.locator('.shelf-rating-row')).toHaveCount(6);
+ await expect(first.locator('.shelf-rating-row')).toHaveCount(8);
  await p.evaluate(()=>document.fonts.ready);await p.waitForTimeout(330);
  const photo=async key=>p.screenshot({path:dir+'/'+engine.name()+'-'+width+'-'+key+'.png',animations:'disabled'});
  const measure=async key=>{
   const values=await rows.evaluateAll(els=>{
-   const nav=document.querySelector('.header-actions');
+   const nav=document.querySelector('.reading-groups');
    const bottom=getComputedStyle(nav).position==='fixed'?nav.getBoundingClientRect().top:innerHeight;
    const top=Math.max(0,document.querySelector('.shelf-results-heading').getBoundingClientRect().bottom);
    const box=el=>el.getBoundingClientRect(),positions=els.map(box);
@@ -80,9 +80,9 @@ for (const engine of [webkit,chromium]) {
  const list=await measure('list');
  if(run!=='before'){
   assert.ok(!home.overflow&&!list.overflow);
-  if(width===390)assert.ok(home.full>=3 && list.full>=4 && home.lines<=2);
-  if(width===320)assert.ok(home.full>=2 && list.full>=3);
-  await expect(first.locator('.shelf-rating-row')).toHaveText(['9.7(41)','9.3(46)','8.8(37)','8.7(92)','8.2(317)','8(3,951)']);
+  if(width===390||width===402)assert.ok(home.full>=4 && list.full>=4 && home.lines===2);
+  if(width===320)assert.ok(home.full>=2 && list.full>=2 && home.lines===2);
+  await expect(first.locator('.shelf-rating-row')).toHaveText(['9.7(41)','9.3글 46','8.8글 37','8.7(92)','8.2(317)','8(3,951)','8.4(78,570)','7글 19']);
   const initial=availability;
   await $('#toggle-all-ratings').click();await expect($('.shelf-rating-list:visible')).toHaveCount(0);
   await expect(first.locator('.book-reason')).toBeVisible();await photo('closed');
@@ -113,7 +113,7 @@ for (const engine of [webkit,chromium]) {
   await expect.poll(()=>availability).toBe(initial+1);
   await expect($('#shelf-refresh')).toBeEnabled();
   await expect(first.locator('.book-reason')).toHaveText(note);
-  await expect(first.locator('.shelf-rating-row')).toHaveCount(6);
+  await expect(first.locator('.shelf-rating-row')).toHaveCount(8);
   console.log(engine.name(),width,'PASS. Rating requests 0, extra searches 0, explicit retries 1.');
  }
  assert.deepEqual([ratingRequests,errors],[0,[]]);

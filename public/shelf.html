@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#fbfaf6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#181b21" media="(max-width:760px)" />
+    <meta name="theme-color" content="#fbfaf6" media="(min-width:761px) and (prefers-color-scheme: light)" />
     <meta name="theme-color" content="#15171e" media="(prefers-color-scheme: dark)" />
     <meta name="application-name" content="책닿음" />
     <meta name="apple-mobile-web-app-title" content="책닿음" />
@@ -17,19 +18,26 @@
     <link rel="stylesheet" href="/reading-desk.css" />
     <link rel="stylesheet" href="/shelf.css" />
     <link rel="stylesheet" href="/bookway.css" />
+    <link rel="stylesheet" href="/comparison.css" />
   </head>
   <body class="reader-shelf">
     <a class="skip-link" href="#shelf-title">책 등록으로 건너뛰기</a>
     <header class="site-header">
       <div class="header-inner">
+        <div class="compare-bar">
+          <a href="/" aria-label="책닿음 내 책장">내 책장</a>
+          <button type="button" id="check-toggle" aria-expanded="false" aria-controls="checks" aria-label="대출·예약 갱신 현황"><span></span></button>
+          <button type="button" id="find-toggle" aria-expanded="false" aria-controls="add-panel" aria-label="책 찾기 및 담기"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg></button>
+          <button type="button" id="tools-toggle" aria-expanded="false" aria-label="독서 기록과 동기화 메뉴" aria-controls="catalog-actions sync-tools archive-open"></button>
+        </div>
         <a class="brand" href="/" aria-label="책닿음 홈">
           <img width="32" height="32" src="/imprint.svg?v=3" alt="" /><strong>책닿음</strong>
         </a>
-        <nav class="header-actions" aria-label="주 메뉴">
+        <nav id="catalog-actions" class="header-actions" aria-label="주 메뉴">
           <a href="/" class="button shelf-nav" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 5h5v15H4zM9 4h5v16H9zM16 5l4 14M4 15h5"/></svg>내 책장</a>
           <a href="/search" class="button button-quiet"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>책 검색</a>
         </nav>
-        <div class="header-tools">
+        <div class="header-tools" id="sync-tools">
           <a href="/journal.html" class="journal-link">독서 기록</a>
           <button type="button" id="open-history" aria-haspopup="dialog" aria-label="검색 기록과 책장 동기화" title="검색 기록과 책장 동기화">동기화</button>
         </div>
@@ -38,7 +46,7 @@
     </header>
     <p id="connection" role="status"></p>
     <main class="main-shell shelf-shell" id="shelf-top">
-      <div class="catalog-opening"><div class="opening-copy"><div class="shelf-intro">
+      <div class="catalog-opening" id="add-panel"><div class="opening-copy"><div class="shelf-intro">
         <div class="shelf-title-line"><h1>내 책장</h1></div>
         <p>읽고 싶은 책을 담아 두면 빌릴 곳을 찾아요.</p>
       </div>
@@ -82,7 +90,7 @@
             <button type="button" data-group="wanted" aria-pressed="false">읽고 싶은 책 <span></span></button>
             <button type="button" data-group="all" aria-pressed="true">전체 <span></span></button>
           </nav>
-          <button id="toggle-all-ratings" type="button" title="10점 환산 · 괄호는 리뷰와 짧은평의 합계 또는 평가 수" hidden><span>평점 모두 접기</span></button>
+          <button id="toggle-all-ratings" type="button" title="10점 환산 · 괄호는 평가 수, 글은 리뷰 및 짧은평 수" hidden><span>평점 모두 접기</span></button>
           <button id="reading-trigger" type="button" aria-haspopup="dialog" aria-controls="reading-dialog">읽을 예정</button>
           <div id="shelf-change" hidden>
             <p role="status"></p>
@@ -115,7 +123,7 @@
           <button type="button" data-view="waiting" aria-pressed="false">대기·대차<span class="filter-count" aria-hidden="true"></span></button>
           <button type="button" data-view="sam" aria-pressed="false">SAM 유료<span class="filter-count" aria-hidden="true"></span></button>
         </nav>
-        <div class="shelf-display-tools">
+        <div class="shelf-display-tools" id="checks">
           <div>
             <p id="shelf-progress" role="status"></p>
             <p id="watch-status" class="watch-status" role="status"></p>

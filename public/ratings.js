@@ -18,13 +18,13 @@ function cache() {
 function save(key, data, title, book) {
   const all = cache();
   const entries = Object.entries(all).filter(([k]) => k !== key).slice(-49);
-  entries.push([key, { data, title, author: book?.author, publisher: book?.publisher || all[key]?.publisher, version: 2, time: Date.now() }]);
+  entries.push([key, { data, title, author: book?.author, publisher: book?.publisher || all[key]?.publisher, version: 2, lookupRevision: 4, time: Date.now() }]);
   try { localStorage.setItem(storage, JSON.stringify(Object.fromEntries(entries))); } catch { /* Optional cache */ }
 }
 function ratingRows(query, rows, data, legacy, isbn) {
   return Object.entries(sites).map(([id, name]) => {
       const row = rows.find(value => value.platform === id);
-      const rated = Number.isFinite(row?.rating);
+      const rated = Number.isFinite(row?.rating) && row.rating_count !== 0;
       const box = node('li', '', rated ? 'rating-card rated' : 'rating-card');
       box.dataset.domain = foreignSites.has(id) ? 'foreign' : 'domestic';
       box.dataset.platform = id;
@@ -45,7 +45,8 @@ function ratingRows(query, rows, data, legacy, isbn) {
         if (note && (legacy || !isbn || note !== '한국어판 ISBN ' + isbn)) box.append(node('small', note, 'rating-count'));
         if (row.previous) box.append(node('small', '최근 확인 실패 · 이전에 조회한 평점', 'rating-count'));
       } else {
-        const state = data.statuses?.[id];
+        const state = row?.rating_count === 0 ? 'unrated' : data.statuses?.[id];
+        if (row?.edition_note) box.append(node('small', row.edition_note, 'rating-count'));
         box.append(node('span', messages[state || (data.pending && 'pending')] || (row ? '평점 미등록' : '평점 확인 필요'), 'rating-count'));
       }
       if (row?.url && /^https?:\/\//.test(row.url)) {
@@ -65,7 +66,7 @@ function fillLedger(list, values, isbn, legacy) {
   for (const [domain, heading] of [['domestic', '국내 평점'], ['foreign', '해외 평점']]) {
     const group = node('li', '', 'rating-domain');
     const header = node('h4', heading);
-    if (domain === 'domestic' && isbn && !legacy) header.append(node('small', '선택한 판본 · ISBN ' + isbn));
+    if (domain === 'domestic' && isbn && !legacy) header.append(node('small', '선택 ISBN ' + isbn + ' · 왓챠는 등록 도서 기준'));
     const entries = node('ul', '');
     const items = values.filter(row => row.dataset.domain === domain);
     entries.append(...items);
@@ -144,7 +145,7 @@ export async function showRatings(query, book, force = false) {
       expandedMissing = missing.getAttribute('aria-expanded') !== 'true';
       toggleMissing(expandedMissing);
     };
-    status.textContent = '8곳 중 ' + rows.filter(row => Number.isFinite(row.rating)).length + '곳에서 평점 확인' + (data.pending ? ' · 나머지 확인 중…' : '');
+    status.textContent = '8곳 중 ' + rows.filter(row => Number.isFinite(row.rating) && row.rating_count !== 0).length + '곳에서 평점 확인' + (data.pending ? ' · 나머지 확인 중…' : '');
   };
   retry.onclick = () => showRatings(query, book, true);
   if (document.activeElement === retry) {
@@ -155,16 +156,19 @@ export async function showRatings(query, book, force = false) {
   if (saved) paint(saved.data, saved.version !== 2);
   else { grid.replaceChildren(); status.textContent = '사이트별 평점을 확인하고 있어요…'; }
   const transient = new Set(['network_error', 'blocked', 'timeout', 'parse_error']);
+  // Recheck results from before the edition and Watcha fixes when a
+  // reader opens this title. Never refetch an entire shelf in the background.
+  const outdated = saved && saved.lookupRevision !== 4;
   const retrySoon = !saved?.data.ratings.some(row => Number.isFinite(row.rating)) ||
     Object.values(saved.data.statuses || {}).some(status => transient.has(status));
-  if (!force && saved?.version === 2 && Date.now() - saved.time < (retrySoon ? 600000 : 86400000)) {
+  if (!force && !outdated && saved?.version === 2 && Date.now() - saved.time < (retrySoon ? 600000 : 86400000)) {
     retry.hidden = false;
     return;
   }
   grid.setAttribute('aria-busy', 'true');
   if (saved) status.textContent = '저장된 평점 표시 중 · 새 평점을 확인하고 있어요.';
   try {
-    const response = await fetch('/api/ratings?' + new URLSearchParams({ q: book?.isbn || query, ...(book?.author && !book.isbn && { author: book.author }), v: '2', stream: '1', ...(force && { fresh: String(Date.now()) }) }), {
+    const response = await fetch('/api/ratings?' + new URLSearchParams({ q: book?.isbn || query, ...(book?.author && !book.isbn && { author: book.author }), v: '4', stream: '1', ...((force || outdated) && { fresh: String(Date.now()) }) }), {
       signal: AbortSignal.any([current.signal, AbortSignal.timeout(60000)])
     });
     if (!response.ok) throw Error();
@@ -179,7 +183,7 @@ export async function showRatings(query, book, force = false) {
     if (previous) {
       // Preserve a known score and its original timestamp on a transient miss.
       for (const old of previous.ratings) {
-        if (!Number.isFinite(old.rating) || !transient.has(data.statuses?.[old.platform])) continue;
+        if (!Number.isFinite(old.rating) || old.rating_count === 0 || !transient.has(data.statuses?.[old.platform])) continue;
         if (data.ratings.some(row => row.platform === old.platform && Number.isFinite(row.rating))) continue;
         data.ratings = data.ratings.filter(row => row.platform !== old.platform);
         data.ratings.push({ ...old, previous: true });
@@ -205,7 +209,11 @@ export function editionRatings(records, edition) {
   if (saved?.version !== 2 || !Array.isArray(saved.data?.ratings)) return [];
   return Object.keys(sites).flatMap(platform => {
     const row = saved.data.ratings.find(r => r?.platform === platform);
-    if (!Number.isFinite(row?.rating) || !Number.isFinite(row.rating_scale) || row.rating_scale <= 0 || row.rating < 0 || row.rating > row.rating_scale) return [];
+    if (!Number.isFinite(row?.rating) || row.rating_count === 0 || !Number.isFinite(row.rating_scale) || row.rating_scale <= 0 || row.rating < 0 || row.rating > row.rating_scale) return [];
+    if (platform === 'watcha' && row.comparison_scope === 'watcha_entry') {
+      return normalizeIsbn(row.selected_isbn) === isbn && !row.isbn && row.author && row.book_title &&
+        /^https:\/\/pedia\.watcha\.com\/ko(?:-KR)?\/contents\/b\w+$/.test(row.url) ? [row] : [];
+    }
     const scope = foreignSites.has(platform) ? (platform === 'amazon' ? 'original_product' : 'work') : 'edition';
     if (row.comparison_scope !== scope || (scope === 'edition' && normalizeIsbn(row.isbn) !== isbn)) return [];
     return [row];
@@ -240,15 +248,18 @@ export function compactRating(row) {
   const { rating, rating_scale:scale, rating_count:total, text_review_count:reviews, short_review_count:short } = row;
   const parts = [reviews, short].filter(count);
   const sum = parts.reduce((a,b) => a+b,0);
-  const value = parts.length ? sum : total;
-  const label = parts.length === 2 ? '리뷰와 짧은평 합계' : count(reviews) ? '리뷰' : count(short) ? '짧은평' : '평가';
+  const value = count(total) ? total : parts.length ? sum : null;
+  const label = count(total) ? '평가' : parts.length === 2 ? '리뷰와 짧은평 합계' : count(reviews) ? '리뷰' : count(short) ? '짧은평' : '평가';
   const score = Number((rating * 10 / scale).toFixed(8)).toLocaleString('ko-KR',{maximumFractionDigits:1});
   const number = count(value) ? value.toLocaleString('ko-KR') : '';
   return { score, number, evidence:number ? label+' '+number+'개' : '평가 수 미제공' };
 }
 
-export function shelfRatingSummary(rows, bookKey, name, href) {
-  if (!rows.length) return null;
+const shortStatus = { unrated:'0개', not_provided:'미제공', unavailable:'미확인', pending:'확인 중',
+  blocked:'제한', timeout:'지연', network_error:'실패', parse_error:'오류', not_found:'없음',
+  identity_mismatch:'불일치', edition_required:'판본' };
+
+export function shelfRatingSummary(rows, bookKey, name, href, statuses = {}) {
   const section = node('div','','shelf-rating-summary');
   const heading = node('h5','');
   const list = node('ul','','shelf-rating-list');
@@ -256,8 +267,10 @@ export function shelfRatingSummary(rows, bookKey, name, href) {
   link.href = href;
   link.dataset.action = 'ratings';
   const labels = [];
-  for (const row of rows) {
-    const item = node('li','','shelf-rating-row');
+  for (const platform of Object.keys(sites)) {
+    const rated = rows.find(entry => entry.platform === platform);
+    const row = rated || {platform};
+    const item = node('li','',rated ? 'shelf-rating-row' : 'shelf-rating-empty');
     item.dataset.platform = row.platform;
     const source = node('span','','shelf-rating-source');
     const logo = document.createElement('img');
@@ -267,10 +280,22 @@ export function shelfRatingSummary(rows, bookKey, name, href) {
     logo.addEventListener('error', () => source.textContent = sites[row.platform].slice(0,2), {once:true});
     logo.src = '/rating-icons/' + favicons[row.platform];
     source.append(logo);
+    if (!rated) {
+      const state = statuses[platform];
+      const description = sites[platform]+' · '+(messages[state] || '미확인');
+      item.title = description;
+      item.setAttribute('aria-label',description);
+      item.dataset.state = state || 'unknown';
+      item.append(source, node('span','–','shelf-rating-score'),
+        node('span',shortStatus[state] || '미확인','shelf-rating-count'));
+      labels.push(description);
+      list.append(item);
+      continue;
+    }
     const { score, number, evidence } = compactRating(row);
     if (number.length >= 6) list.classList.add('large-counts');
     if (number.length >= 9) list.classList.add('millions');
-    const scope = row.comparison_scope === 'edition' ? '선택 판본' : row.comparison_scope === 'work' ? '작품 전체' : '원서 상품';
+    const scope = row.comparison_scope === 'watcha_entry' ? row.edition_note : row.comparison_scope === 'edition' ? '선택 판본' : row.comparison_scope === 'work' ? '작품 전체' : '원서 상품';
     const original = row.rating+' / '+row.rating_scale;
     const label = [sites[row.platform],scope,'10점 기준 '+score,evidence,'원점수 '+original,
       shelfRatingCount(row),row.previous && '이전 조회'].filter(Boolean);
@@ -279,7 +304,15 @@ export function shelfRatingSummary(rows, bookKey, name, href) {
     item.title = description;
     item.setAttribute('aria-label',description);
     if (row.previous) item.classList.add('previous-score');
-    item.append(source,node('strong',score,'shelf-rating-score'),node('span',number ? '('+number+')' : '','shelf-rating-count'));
+    const written = number && !Number.isSafeInteger(row.rating_count);
+    const tally = node('span',number ? (written ? '글 '+number : '('+number+')') : '수 미상','shelf-rating-count');
+    if (number.length >= (written ? 4 : 6)) {
+      const n = Number(number.replaceAll(',',''));
+      const compact = new Intl.NumberFormat('ko-KR',{notation:'compact',maximumFractionDigits:1}).format(n);
+      tally.dataset.compact = written ? '글 '+compact : '('+compact+')';
+    }
+    if (written) tally.classList.add('written-total');
+    item.append(source,node('strong',score,'shelf-rating-score'),tally);
     list.append(item);
   }
   link.setAttribute('aria-label',name+' 평점 상세. '+labels.join('. '));
@@ -287,7 +320,7 @@ export function shelfRatingSummary(rows, bookKey, name, href) {
   section.append(link,heading);
   const toggle = sectionToggle(heading, list, { state:shelfRatingViews, key:bookKey });
   toggle.dataset.action = 'toggle-ratings';
-  toggle.setAttribute('aria-label',name+' 평점 '+rows.length+'곳');
+  toggle.setAttribute('aria-label',name+' 평점 '+Object.keys(sites).length+'곳');
   return section;
 }
 

@@ -131,7 +131,7 @@ class SearchTransport:
                     if domain == "www.librarything.com" and urlsplit(url).path == "/api/json/workinfo.js":
                         await asyncio.sleep(librarything_api_delay())
                     self.counts[domain] += 1
-                    browser_http = domain in {"pedia.watcha.com", "www.goodreads.com"} or (domain == "www.amazon.com" and urlsplit(url).path == "/s")
+                    browser_http = domain == "www.goodreads.com" or (domain == "www.amazon.com" and urlsplit(url).path == "/s")
                     if self.use_browser_http and browser_http:
                         from curl_cffi.requests import AsyncSession
                         from curl_cffi.requests.exceptions import Timeout, RequestException

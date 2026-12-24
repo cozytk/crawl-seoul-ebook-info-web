@@ -24,6 +24,7 @@ const result = title => ({
 });
 mkdirSync('test-results', { recursive: true });
 for (const engine of [chromium, webkit]) {
+  if (process.env.ENGINE && engine.name() !== process.env.ENGINE) continue;
   const browser = await engine.launch(engine === chromium && process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
   try {
     for (const [width, height] of [[402,681], [320,568], [390,844], [402,874], [768,1024], [1440,900]]) {
@@ -78,6 +79,7 @@ for (const engine of [chromium, webkit]) {
       if (width === 402) await expect($('.shelf-book:visible').first().locator('summary')).toBeInViewport({ ratio: 1 });
       await audit('shelf');
       if (mobile) {
+        await press('#find-toggle');
         await press('#recent-toggle');
         await expect($('#book-exhibit')).toBeVisible();
         await press('#recent-toggle');
@@ -111,6 +113,7 @@ for (const engine of [chromium, webkit]) {
       await press(row.locator('[data-action=remove]'));
       await press('#shelf-undo');
       await expect(row.locator('summary')).toHaveText('읽음');
+      if (mobile) await press('#tools-toggle');
       await press('.header-actions a[href="/search"]');
       await expect($('#q')).toBeVisible();
       await audit('search');
@@ -159,6 +162,7 @@ for (const engine of [chromium, webkit]) {
         await expect($('.shelf-index input:checked')).toHaveCount(7);
         await page.setViewportSize({ width, height });
         await expect($('#reading-trigger')).toHaveText('모든 상태');
+        await press('#find-toggle');
         await $('#shelf-title').fill('지우기 확인');
         await press('#clear-shelf');
         await expect($('#shelf-title')).toBeFocused();
