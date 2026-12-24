@@ -401,6 +401,9 @@ button:focus-visible, summary:focus-visible, a:focus-visible, input:focus-visibl
 .rating-card .rating-score small { letter-spacing:normal; }
 .rating-card .rating-source::after { width:11px; height:11px; color:var(--muted); }
 .rating-card:not(.rated) .rating-count { text-align:right; }
+/* Keep a verified listing's edition note below the source and score status. */
+.rating-card:not(.rated) small.rating-count { grid-area:2 / 1 / 3 / -1; text-align:left; overflow-wrap:anywhere; }
+.rating-card:not(.rated) span.rating-count { grid-row:1; }
 #rating-missing { color:var(--accent); min-height:var(--tap); font-weight:600; text-decoration:none; }
 
 /* Dialog titles, editable forms and busy / problem state controls. */
