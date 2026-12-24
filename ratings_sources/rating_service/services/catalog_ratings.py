@@ -124,7 +124,19 @@ async def ratings(query, author="", on_result=None, timings=None):
                     if not title:
                         return None, "unavailable"
                 else:
-                    title, writer = query, author or (local.author if isbn else None)
+                    title, writer = query, author or None
+                    if isbn and not author:
+                        # Discovery may credit only the first author. Prefer the
+                        # full, exact-ISBN byline to match a co-authored listing.
+                        ready, _ = await asyncio.wait([metadata], timeout=5)
+                        if ready:
+                            candidate, _ = metadata.result()
+                            if (candidate and isbn_matches(isbn, [candidate["isbn"]])
+                                    and title_score(query, candidate["title"])):
+                                edition = candidate
+                                writer = candidate["author"]
+                        if not writer:
+                            writer = local.author
                 result = await lookup(title, original_query=query, identity_title=title,
                                       identity_isbn=isbn if explicit else None, expected_author=writer,
                                       edition_year=(edition or {}).get("year", ""))

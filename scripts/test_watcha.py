@@ -80,6 +80,23 @@ class WatchaTests(unittest.TestCase):
         self.assertEqual(result["ratings"][0]["comparison_scope"], "watcha_entry")
         self.assertIsNone(result["ratings"][0].get("isbn"))
 
+    def test_single_catalogue_credit_does_not_hide_coauthor_on_title_search(self):
+        import rating_service.services.catalog_ratings as service
+        from crawlers.work_identity import WorkIdentity
+        isbn = "9791173329104"
+        local = WorkIdentity(author="리처드 데이비드슨", title="명상의 쓸모", isbn=isbn)
+        item = {"isbn": isbn, "title": "명상의 쓸모", "author": "리처드 데이비드슨, 코틀랜드 달", "year": "2026"}
+        page = search(("bTest", "명상의 쓸모", 2026, "코틀랜드 달님 외 1명"))
+        record = detail("bTest", "명상의 쓸모", "코틀랜드 달")
+        with patch.object(service, "resolve_work_identity", return_value=local), \
+                patch.object(service, "public_edition", return_value=item), \
+                patch.object(WatchaCrawler, "_fetch_html", side_effect=[page, record, page, record]):
+            found = asyncio.run(ratings("명상의 쓸모"))
+            wrong = asyncio.run(ratings("명상의 쓸모", "다른 작가"))
+        self.assertEqual(found["statuses"]["watcha"], "not_provided")
+        self.assertEqual(found["ratings"][0]["author"], "코틀랜드 달")
+        self.assertEqual(wrong["statuses"]["watcha"], "identity_mismatch")
+
     def test_aladin_homepage_lookup_validates_destination_and_credits(self):
         results = """<div class="ss_book_list">
           <a class="bo3" href="https://example.com/shop/wproduct.aspx?ItemId=9">외부</a>

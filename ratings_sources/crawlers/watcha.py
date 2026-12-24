@@ -60,7 +60,10 @@ class WatchaCrawler(BaseHttpCrawler):
             if _key(_title(name)) != _key(title):
                 continue
             byline = re.sub(r"님 외 \d+명$", "", match[3]).strip() if match else ""
-            if self._expected_author and byline and not _same_author(self._expected_author, byline):
+            # A co-author can be absent from the truncated result credit.
+            # The detail page must still contain the requested author.
+            abbreviated = match and re.search(r"님 외 \d+명$", match[3])
+            if self._expected_author and byline and not abbreviated and not _same_author(self._expected_author, byline):
                 continue
             writers[target.path] = byline
             year = match[2] if match else ""

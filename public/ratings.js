@@ -18,7 +18,7 @@ function cache() {
 function save(key, data, title, book) {
   const all = cache();
   const entries = Object.entries(all).filter(([k]) => k !== key).slice(-49);
-  entries.push([key, { data, title, author: book?.author, publisher: book?.publisher || all[key]?.publisher, version: 2, lookupRevision: 4, time: Date.now() }]);
+  entries.push([key, { data, title, author: book?.author, publisher: book?.publisher || all[key]?.publisher, version: 2, lookupRevision: 5, time: Date.now() }]);
   try { localStorage.setItem(storage, JSON.stringify(Object.fromEntries(entries))); } catch { /* Optional cache */ }
 }
 function ratingRows(query, rows, data, legacy, isbn) {
@@ -158,7 +158,7 @@ export async function showRatings(query, book, force = false) {
   const transient = new Set(['network_error', 'blocked', 'timeout', 'parse_error']);
   // Recheck results from before the edition and Watcha fixes when a
   // reader opens this title. Never refetch an entire shelf in the background.
-  const outdated = saved && saved.lookupRevision !== 4;
+  const outdated = saved && saved.lookupRevision !== 5;
   const retrySoon = !saved?.data.ratings.some(row => Number.isFinite(row.rating)) ||
     Object.values(saved.data.statuses || {}).some(status => transient.has(status));
   if (!force && !outdated && saved?.version === 2 && Date.now() - saved.time < (retrySoon ? 600000 : 86400000)) {
@@ -168,7 +168,7 @@ export async function showRatings(query, book, force = false) {
   grid.setAttribute('aria-busy', 'true');
   if (saved) status.textContent = '저장된 평점 표시 중 · 새 평점을 확인하고 있어요.';
   try {
-    const response = await fetch('/api/ratings?' + new URLSearchParams({ q: book?.isbn || query, ...(book?.author && !book.isbn && { author: book.author }), v: '4', stream: '1', ...((force || outdated) && { fresh: String(Date.now()) }) }), {
+    const response = await fetch('/api/ratings?' + new URLSearchParams({ q: book?.isbn || query, ...(book?.author && !book.isbn && { author: book.author }), v: '5', stream: '1', ...((force || outdated) && { fresh: String(Date.now()) }) }), {
       signal: AbortSignal.any([current.signal, AbortSignal.timeout(60000)])
     });
     if (!response.ok) throw Error();
