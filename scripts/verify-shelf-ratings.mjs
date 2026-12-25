@@ -28,7 +28,7 @@ for (const engine of live ? [webkit] : [chromium,webkit]) {
     page.setDefaultTimeout(30000);
     if (!live) {
       await context.route('**/api/books/suggestions?*',r=>r.fulfill({json:{books:[first,second]}}));
-      await context.route('**/api/ratings?*',r=>r.fulfill({json:{ratings,statuses:{watcha:'identity_mismatch'}}}));
+      await context.route('**/api/ratings?*',r=>r.fulfill({json:{ratings:new URL(r.request().url()).searchParams.get('q')===first.isbn ? ratings : [],statuses:{watcha:'identity_mismatch'}}}));
       const search={searchedAt:new Date().toISOString(),libraryResults:[]};
       await context.route('**/api/search/stream?*',r=>r.fulfill({contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(search)+'\n\n'}));
     }
@@ -38,11 +38,12 @@ for (const engine of live ? [webkit] : [chromium,webkit]) {
       return r.fulfill({json:{searchedAt:new Date().toISOString(),libraryResults:[]}});
     });
     let requests=0;
-    page.on('request',r=>{if(new URL(r.url()).pathname==='/api/ratings')requests++;});
+    page.on('request',r=>{const u=new URL(r.url()); if(u.pathname==='/api/ratings' && u.searchParams.get('q')===first.isbn)requests++;});
     await page.goto('/');
     await expect(page.locator('#shelf-empty')).toBeVisible();
     assert.equal(requests,0);
-    await page.locator('.header-actions a[href="/search"]').tap();
+    await page.locator('#tools-toggle').tap();
+    await page.locator('a[href="/search"]:visible').first().tap();
     await page.locator('#q').fill(first.title);
     await page.locator('.book-options button').filter({hasText:first.publisher}).first().tap();
     await expect(page.locator('#rating-grid .rated').first()).toBeVisible({timeout:65000});
@@ -101,25 +102,28 @@ for (const engine of live ? [webkit] : [chromium,webkit]) {
     }
     const geometry=await card.locator('.shelf-rating-row').evaluateAll(rows=>rows.every(row=>{
       const [source,score,count]=[...row.children].map(n=>n.getBoundingClientRect());
-      return source.right<=score.left+1 && score.right<=count.left+1 && count.right<=innerWidth && source.left>=0 && row.scrollWidth<=row.clientWidth+1;
+      return source.right<=score.left+1 && score.bottom<=count.top+1 && count.right<=innerWidth && source.left>=0 && row.scrollWidth<=row.clientWidth+1;
     }));
-    assert.ok(geometry,'rows fit without horizontal overlap');
+    assert.ok(geometry,'each source icon and score fit above the count without overlap');
     const audit=await new AxeBuilder({page}).include('.shelf-rating-summary').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
     assert.deepEqual(audit.violations.map(v=>v.id),[]);
     await card.scrollIntoViewIfNeeded();
     await card.screenshot({path:'test-results/shelf-rating-card-'+engine.name()+(live?'-live':'')+'.png'});
+    await page.locator('#find-toggle').tap();
     await page.locator('#shelf-title').fill(first.title);
     const alternatives=page.locator('#book-picker .book-options button').filter({has:page.getByText(first.title,{exact:true})}).filter({hasNotText:first.publisher});
     await alternatives.first().tap();
-    const other=page.locator('.shelf-book[data-title="데미안"]:visible').filter({hasNot:page.locator('.shelf-rating-summary')}).first();
-    await expect(other.locator('[data-action=ratings]')).toHaveText('평점 보기');
+    const other=page.locator('.shelf-book[data-title="데미안"]:visible').filter({hasNot:page.locator('[href*="'+first.isbn+'"]')}).first();
+    await expect(other).toBeVisible();
     assert.notEqual(await other.getAttribute('data-book-key'),'isbn:'+first.isbn);
+    await expect(other.locator('.shelf-rating-row')).toHaveCount(0);
     assert.equal(requests,countAtReturn);
-    await card.locator('[data-action=ratings]').focus();
+    const beforeSelection = requests;
+    await card.locator('.score-link').focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/isbn=9788937460449.*#reader-ratings/);
     await expect(page.locator('#rating-grid .rated').first()).toBeVisible();
-    assert.equal(requests,countAtReturn);
-    console.log(engine.name(),live?'production':'fixture',sourceScores.length,'scores on 390px shelf after return and reload; 0 automatic rating requests; different edition empty; keyboard link passed.');
+    assert.equal(requests,beforeSelection);
+    console.log(engine.name(),live?'production':'fixture',sourceScores.length,'scores on 390px shelf after return and reload; fresh scores reused; different edition empty; keyboard link passed.');
   } finally {await browser.close();}
 }

@@ -1,10 +1,12 @@
+import './session-update.js?v=6';
 import { connectJournal } from './journal-link.js';
 import { icon, mountPageControls } from './controls.js';
 import { readReasons, reasonButton } from './shelf-reason.js';
 import { sectionToggle, setDisclosureGroup } from './disclosure.js';
 import { mountSearchHistory } from './search-history.js';
 import { loadFilters, saveFilter, OWNER_KEY, scopeKey, shelfOwner } from './shelf-local.js';
-import { editionRatings, mountSavedRatings, shelfRatingSummary, shelfRatingViews } from './ratings.js';
+import { editionRatings, mountSavedRatings, shelfRatingSummary, shelfRatingViews } from './ratings.js?v=6';
+import { due as ratingsDue, lookupRatings, ratingKey, sites } from './rating-cache.js?v=6';
 import { bookURL, coverURL, displayEdition, displayAuthor, displayBooks, jacket } from './book-display.js';
 import { migrateWatchKeys, syncWatch, pruneWatches, newerSnapshot, watchState, WATCH_POLL_MS } from './shelf-watch.js';
 import { isReadingActive, loadShelf, needsDailyCheck, READING_STATES, registerTitles,
@@ -633,6 +635,57 @@ document.addEventListener('click', event => {
   if (openMenu && !openMenu.contains(event.target)) openMenu.open = false;
 });
 
+// Recompute from the visible shelf after filters, sync and navigation settle.
+// Do not prefetch the rest of a large library or send shelf data to history sync.
+const candidates = new WeakMap();
+const loading = new Map();
+const cooldown = new Map();
+let scan;
+function scheduleRatings() {
+  if (!scan && !document.hidden && navigator.onLine) scan = setTimeout(checkVisible,300);
+}
+function stopRatings() {
+  clearTimeout(scan);
+  scan = null;
+  for (const active of loading.values()) active.abort();
+}
+function checkVisible() {
+  scan = null;
+  if (document.hidden || !navigator.onLine) return;
+  for (const row of document.querySelectorAll('.shelf-book')) {
+    if (loading.size >= 2) break;
+    const candidate = candidates.get(row);
+    if (!candidate || row.querySelector('.shelf-rating-list[hidden]')) continue;
+    const {key,title,edition} = candidate;
+    if (loading.has(key) || cooldown.get(key) > Date.now() || !ratingsDue(savedRatingRecords[key])) continue;
+    const rect = row.getBoundingClientRect();
+    if (!rect.height || rect.top >= innerHeight || rect.bottom <= 0) continue;
+    const current = new AbortController();
+    loading.set(key,current);
+    drawScores(row);
+    void lookupRatings(title,edition,{signal:current.signal}).then(() => {
+      // Also bound retries if localStorage is full or unavailable.
+      cooldown.set(key,Date.now()+600000);
+    }).catch(() => {
+      if (!current.signal.aborted) cooldown.set(key,Date.now()+60000);
+    }).finally(() => {
+      loading.delete(key);
+      for (const active of document.querySelectorAll('.shelf-book')) if (candidates.get(active)?.key === key) drawScores(active);
+      scheduleRatings();
+    });
+  }
+}
+window.addEventListener('scroll',() => {
+  clearTimeout(scan);
+  scan = null;
+  scheduleRatings();
+},{passive:true});
+$('.shelf-sections').addEventListener('click',scheduleRatings);
+for (const event of ['resize','online','pageshow']) window.addEventListener(event,scheduleRatings,{passive:true});
+for (const event of ['offline','pagehide']) window.addEventListener(event,stopRatings);
+document.addEventListener('visibilitychange',() => document.hidden ? stopRatings() : scheduleRatings());
+setInterval(scheduleRatings,60000);
+
 function renderBook(book, showPaid) {
   const { title, author } = shelfBook(book);
   const key = shelfBookKey(book);
@@ -724,21 +777,13 @@ function renderBook(book, showPaid) {
   search.setAttribute('aria-label',name+' 소장처 비교');
   links.append(search);
   const edition = displayEdition(book,sourceBook);
-  const ratings = editionRatings(savedRatingRecords,edition);
-  const snapshot = savedRatingRecords[edition.isbn];
-  const sourceStates = snapshot?.version === 2 ? { ...snapshot.data?.statuses } : {};
-  if (snapshot?.version === 2) {
-    for (const old of snapshot.data?.ratings || []) {
-      if (old.rating_count === 0) sourceStates[old.platform] = 'unrated';
-    }
-  }
-  const hasLedger = ratings.length || Object.keys(sourceStates).length;
+  const lookupKey = ratingKey(title,edition);
   const ratingURL = titleLink.href+'#reader-ratings';
-  if (hasLedger) detailsBox.append(element('p','score-key','10점 기준 · 괄호는 평가 수, 글은 리뷰·짧은평 수입니다. 왓챠는 등록 도서 기준입니다.'));
-  const ratingLink = textLink(ratings.length ? '평점 상세' : '평점 보기',ratingURL);
-  ratingLink.dataset.action = ratings.length ? 'rating-detail' : 'ratings';
-  ratingLink.setAttribute('aria-label',name+' '+ratingLink.textContent);
+  const ratingLink = textLink('평점 보기',ratingURL);
   links.append(ratingLink);
+  const candidate = {title,edition,key:lookupKey,name,ratingURL,ratingLink};
+  if (edition.isbn || edition.author) candidates.set(row,candidate);
+  if (candidates.has(row)) detailsBox.append(element('p','score-key','10점 기준 · 괄호는 평가 수, 글은 리뷰·짧은평 수입니다. 왓챠는 등록 도서 기준입니다.'));
   const reason = reasons.get(key)?.text;
   const journal = textLink('독서 기록','/journal.html');
   journal.dataset.action = 'journal';
@@ -749,8 +794,10 @@ function renderBook(book, showPaid) {
   actions.append(bookManagement(book, name, links, detailsBox));
   row.append(actions);
   if (reason) row.append(reasonButton(key, name, reason, displayedScope));
-  if (hasLedger) row.append(shelfRatingSummary(ratings, key, name, ratingURL, sourceStates));
+  if (candidates.has(row)) drawScores(row);
   else {
+    ratingLink.dataset.action = 'ratings';
+    ratingLink.setAttribute('aria-label',name+' 평점 보기');
     const lookup = textLink('평점 조회',ratingURL);
     lookup.classList.add('rating-lookup');
     lookup.setAttribute('aria-label',name+' 평점 조회');
@@ -759,10 +806,33 @@ function renderBook(book, showPaid) {
   return row;
 }
 
+function drawScores(row) {
+  const {key,edition,name,ratingURL,ratingLink} = candidates.get(row);
+  const snapshot = savedRatingRecords[key];
+  const ratings = editionRatings(savedRatingRecords,edition);
+  const states = snapshot?.version === 2 ? {...snapshot.data?.statuses} : {};
+  if (snapshot?.version === 2 && Array.isArray(snapshot.data?.ratings)) {
+    for (const old of snapshot.data.ratings) if (old.rating_count === 0) states[old.platform] = 'unrated';
+  }
+  if (loading.has(key)) {
+    for (const id of Object.keys(sites)) states[id] ??= 'pending';
+  }
+  ratingLink.textContent = ratings.length ? '평점 상세' : '평점 보기';
+  ratingLink.dataset.action = ratings.length ? 'rating-detail' : 'ratings';
+  ratingLink.setAttribute('aria-label',name+' '+ratingLink.textContent);
+  const old = row.querySelector('.shelf-rating-summary');
+  const action = old?.contains(document.activeElement) && document.activeElement.dataset.action;
+  const summary = shelfRatingSummary(ratings,row.dataset.bookKey,name,ratingURL,states);
+  if (old) old.replaceWith(summary);
+  else row.append(summary);
+  if (action) summary.querySelector('[data-action="'+action+'"]')?.focus({preventScroll:true});
+}
+
 const allRatings = $('#toggle-all-ratings');
 allRatings.append(icon('fold'));
 const ratingToggles = () => document.querySelectorAll('.shelf-rating-summary .section-toggle');
 function updateRatingAction() {
+  scheduleRatings();
   const toggles = [...ratingToggles()].filter(t => !t.closest('.shelf-lane[hidden]'));
   allRatings.hidden = !toggles.length;
   // In a mixed view close the remaining open rows first.
@@ -1012,6 +1082,15 @@ setInterval(checkDue,60_000);
 setInterval(reconcileWatches, WATCH_POLL_MS);
 
 mountSavedRatings(document.getElementById('saved-ratings'), records => {
+  const previous = savedRatingRecords;
   savedRatingRecords = records;
-  render();
+  // Swap just the affected score column. Leave open menus, notes, scroll
+  // position, cover images and other books untouched while results stream in.
+  for (const row of document.querySelectorAll('.shelf-book')) {
+    const candidate = candidates.get(row);
+    if (!candidate) continue;
+    const {key} = candidate;
+    if (JSON.stringify(previous[key]) !== JSON.stringify(records[key])) drawScores(row);
+  }
+  updateRatingAction();
 });

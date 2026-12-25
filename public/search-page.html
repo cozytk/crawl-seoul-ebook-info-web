@@ -4,7 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="description" content="서울 전자도서관, 밀리의서재, 교보 SAM 프리미엄·무제한, YES24 크레마클럽, 은평구 실물도서를 한 번에 검색하세요." />
-    <meta name="theme-color" content="#fbfaf6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#181b21" media="(max-width:760px)" />
+    <meta name="theme-color" content="#fbfaf6" media="(min-width:761px) and (prefers-color-scheme: light)" />
     <meta name="theme-color" content="#15171e" media="(prefers-color-scheme: dark)" />
     <meta name="application-name" content="책닿음" />
     <meta name="apple-mobile-web-app-title" content="책닿음" />
@@ -16,8 +17,10 @@
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/reading-desk.css" />
     <link rel="stylesheet" href="/bookway.css" />
+    <link rel="stylesheet" href="/comparison.css?v=6" />
+    <link rel="stylesheet" href="/reader-search.css?v=6" />
   </head>
-  <body>
+  <body class="reader-search">
     <noscript><p class="search-warning">통합 검색에는 자바스크립트가 필요합니다. 브라우저 설정에서 자바스크립트를 켜고 다시 접속해 주세요.</p></noscript>
     <a class="skip-link" href="#q">검색으로 건너뛰기</a>
     <header class="site-header">
@@ -160,6 +163,6 @@
       <div id="sources-list" class="sources-list"><p>검색처 목록을 불러오는 중입니다.</p></div>
       <p class="dialog-footnote">‘결과 없음’은 이번 검색에서 일치하는 자료를 찾지 못했다는 뜻입니다. 연결 오류나 일부 확인 상태는 미소장을 뜻하지 않습니다.</p>
     </dialog>
-    <script type="module" src="/app.js"></script>
+    <script type="module" src="/app.js?v=6"></script>
   </body>
 </html>

@@ -1,10 +1,13 @@
 /* Comparison view. Keep the same shelf, status sheets, links and cached data. */
-.compare-bar, .rating-lookup { display:none; }
+.compare-bar, .rating-lookup,.rating-ten { display:none; }
+.rating-card strong img { vertical-align:middle; margin-right:5px; }
+.score-pair { display:contents; }
+.release-update { display:block; padding:8px var(--gutter); color:var(--accent); min-height:44px; background:var(--accent-wash); width:100%; }
 .shelf-rating-empty { display:flex; align-items:center; gap:3px; color:var(--muted); font-size:12px; }
 .shelf-rating-empty .shelf-rating-score { color:inherit; }
 .written-total { font-variant-numeric:tabular-nums; }
 @media(max-width:760px) {
-  html:has(.reader-shelf), body.reader-shelf {
+  html:has(:is(.reader-shelf,.reader-search,.journal)), body:is(.reader-shelf,.reader-search,.journal) {
     color-scheme:dark;
     --bg:#181b21; --paper:#20242c; --surface:#252a33; --ink:#f4f6f8;
     --muted:#a8b2bf; --secondary:#b9c1cc; --text-secondary:var(--secondary);
@@ -14,6 +17,8 @@
     --paper-inset:var(--surface); --binding:var(--ink); --danger:#ff998a;
     background:var(--bg); color:var(--ink);
   }
+  .journal .brand strong, .journal h1 { font-family:inherit; }
+  .journal .button-primary { color:var(--on-accent); }
   .reader-shelf { padding-bottom:calc(70px + env(safe-area-inset-bottom)); }
   .reader-shelf .site-header { position:static; border:0; padding-top:env(safe-area-inset-top); }
   .reader-shelf .header-inner { min-height:0; height:auto; padding:0 var(--gutter); flex-wrap:wrap; gap:0 12px; }

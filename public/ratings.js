@@ -1,25 +1,16 @@
 import { sectionToggle } from './disclosure.js';
 import { bookIdentity, normalizeIsbn } from './book-identity.js';
 
-const sites = { kyobo: '교보문고', yes24: 'YES24', aladin: '알라딘', sarak: '사락', watcha: '왓챠피디아', goodreads: 'Goodreads', amazon: 'Amazon', librarything: 'LibraryThing' };
+import { cache, due, lookupRatings, ratingKey, sites, storage } from './rating-cache.js?v=6';
+export { readRatingResponse } from './rating-cache.js?v=6';
 const messages = { pending: '확인 중…', not_found: '일치하는 책 없음', identity_mismatch: '판본 확인 필요', edition_required: 'ISBN이 있는 판본 선택 필요', unavailable: '판본·원서 정보 미확인', blocked: '조회 제한', timeout: '응답 지연', network_error: '연결 실패', parse_error: '평점 정보 확인 실패', unrated: '아직 평가 없음', not_provided: '점수 미제공' };
 const foreignSites = new Set(['goodreads', 'amazon', 'librarything']);
-const storage = 'seoul-library:ratings:v1';
 let controller;
 function node(tag, text, style) {
   const item = document.createElement(tag);
   item.textContent = text;
   if (style) item.className = style;
   return item;
-}
-function cache() {
-  try { return JSON.parse(localStorage.getItem(storage)) || {}; } catch { return {}; }
-}
-function save(key, data, title, book) {
-  const all = cache();
-  const entries = Object.entries(all).filter(([k]) => k !== key).slice(-49);
-  entries.push([key, { data, title, author: book?.author, publisher: book?.publisher || all[key]?.publisher, version: 2, lookupRevision: 5, time: Date.now() }]);
-  try { localStorage.setItem(storage, JSON.stringify(Object.fromEntries(entries))); } catch { /* Optional cache */ }
 }
 function ratingRows(query, rows, data, legacy, isbn) {
   return Object.entries(sites).map(([id, name]) => {
@@ -29,11 +20,24 @@ function ratingRows(query, rows, data, legacy, isbn) {
       box.dataset.domain = foreignSites.has(id) ? 'foreign' : 'domestic';
       box.dataset.platform = id;
       const label = node('strong', name);
+      const image = document.createElement('img');
+      image.width = image.height = 16;
+      image.alt = '';
+      image.src = '/rating-icons/'+favicons[id];
+      image.onerror = () => image.remove();
       box.append(label);
       if (rated) {
         const score = node('span', row.rating.toLocaleString('ko-KR', { maximumFractionDigits: 3 }), 'rating-score');
+        const pair = node('span','','score-pair');
+        if (row.rating_scale > 0) {
+          const normalized = node('b', compactRating(row).score, 'rating-ten');
+          normalized.append(node('small',' / 10'));
+          pair.append(normalized);
+        }
         score.append(node('small', ' / ' + row.rating_scale));
-        box.append(score);
+        if (row.rating_scale === 10 && compactRating(row).score === String(row.rating)) score.classList.add('same-scale');
+        pair.append(score);
+        box.append(pair);
         const counts = [['평가', row.rating_count], ['리뷰', row.text_review_count], ['짧은평', row.short_review_count]]
           .filter(([, count]) => Number.isInteger(count))
           .map(([label, count]) => label + ' ' + count.toLocaleString('ko-KR') + '개');
@@ -55,6 +59,7 @@ function ratingRows(query, rows, data, legacy, isbn) {
         link.setAttribute('aria-label', name + '에서 ' + (row.book_title || query) + ' 평점 보기 (새 창)');
         label.replaceChildren(link);
       }
+      label.prepend(image);
       return box;
     });
 }
@@ -78,37 +83,6 @@ function fillLedger(list, values, isbn, legacy) {
   return () => { for (const {group, items} of groups) group.hidden = items.every(item => item.hidden); };
 }
 
-export async function readRatingResponse(response, onProgress) {
-  if (!response.headers.get('content-type')?.includes('application/x-ndjson')) return response.json();
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  const rows = new Map();
-  const statuses = {};
-  let buffer = '';
-  try {
-    while (true) {
-      const {value, done} = await reader.read();
-      buffer += decoder.decode(value,{stream:!done});
-      let end;
-      let changed = false;
-      while ((end = buffer.indexOf('\n')) !== -1) {
-        const line = buffer.slice(0,end);
-        buffer = buffer.slice(end+1);
-        if (!line.trim()) continue;
-        const event = JSON.parse(line);
-        if (event.done) return event.done;
-        if (event.error) throw Error(event.error);
-        if (!Object.hasOwn(sites,event.platform)) continue;
-        statuses[event.platform] = event.status;
-        if (event.row) rows.set(event.platform,event.row);
-        changed = true;
-      }
-      if (changed) onProgress({ratings:[...rows.values()], statuses:{...statuses}, pending:true});
-      if (done) throw Error('평점 연결이 중간에 끊겼어요.');
-    }
-  } finally { reader.releaseLock(); }
-}
-
 export function cancelRatings() {
   controller?.abort();
   controller = null;
@@ -117,14 +91,14 @@ export function cancelRatings() {
 export async function showRatings(query, book, force = false) {
   controller?.abort();
   const current = controller = new AbortController();
-  const key = book?.isbn || (book?.author ? JSON.stringify([query, book.author]) : query);
+  const key = ratingKey(query,book);
   const grid = document.getElementById('rating-grid');
   const status = document.getElementById('rating-status');
   const retry = document.getElementById('rating-retry');
   const missing = document.getElementById('rating-missing');
   missing.hidden = true;
   const saved = cache()[key];
-  let expandedMissing = force && grid.dataset.selection === key && missing.getAttribute('aria-expanded') === 'true';
+  let expandedMissing = grid.dataset.selection !== key || missing.getAttribute('aria-expanded') !== 'false';
   grid.dataset.selection = key;
   let partial;
   const paint = (data, legacy = false) => {
@@ -153,44 +127,22 @@ export async function showRatings(query, book, force = false) {
   }
   retry.hidden = true;
   grid.setAttribute('aria-busy', 'false');
-  if (saved) paint(saved.data, saved.version !== 2);
+  if (Array.isArray(saved?.data?.ratings)) paint(saved.data, saved.version !== 2);
   else { grid.replaceChildren(); status.textContent = '사이트별 평점을 확인하고 있어요…'; }
-  const transient = new Set(['network_error', 'blocked', 'timeout', 'parse_error']);
-  // Recheck results from before the edition and Watcha fixes when a
-  // reader opens this title. Never refetch an entire shelf in the background.
-  const outdated = saved && saved.lookupRevision !== 5;
-  const retrySoon = !saved?.data.ratings.some(row => Number.isFinite(row.rating)) ||
-    Object.values(saved.data.statuses || {}).some(status => transient.has(status));
-  if (!force && !outdated && saved?.version === 2 && Date.now() - saved.time < (retrySoon ? 600000 : 86400000)) {
+  if (!navigator.onLine || (!force && !due(saved))) {
+    if (!navigator.onLine) status.textContent = saved ? '오프라인 · 저장된 평점' : '온라인이 되면 평점을 확인해요.';
     retry.hidden = false;
     return;
   }
   grid.setAttribute('aria-busy', 'true');
   if (saved) status.textContent = '저장된 평점 표시 중 · 새 평점을 확인하고 있어요.';
   try {
-    const response = await fetch('/api/ratings?' + new URLSearchParams({ q: book?.isbn || query, ...(book?.author && !book.isbn && { author: book.author }), v: '5', stream: '1', ...((force || outdated) && { fresh: String(Date.now()) }) }), {
-      signal: AbortSignal.any([current.signal, AbortSignal.timeout(60000)])
-    });
-    if (!response.ok) throw Error();
-    const data = await readRatingResponse(response, update => {
-      if (current !== controller || saved) return;
+    const result = await lookupRatings(query,book,{force,signal:current.signal,progress:update => {
+      if (current !== controller) return;
       partial = update;
       paint(update);
-    });
-    if (current !== controller) return;
-    if (!Array.isArray(data?.ratings)) throw Error('평점 응답 형식 오류');
-    const previous = saved?.version === 2 ? saved.data : null;
-    if (previous) {
-      // Preserve a known score and its original timestamp on a transient miss.
-      for (const old of previous.ratings) {
-        if (!Number.isFinite(old.rating) || old.rating_count === 0 || !transient.has(data.statuses?.[old.platform])) continue;
-        if (data.ratings.some(row => row.platform === old.platform && Number.isFinite(row.rating))) continue;
-        data.ratings = data.ratings.filter(row => row.platform !== old.platform);
-        data.ratings.push({ ...old, previous: true });
-      }
-    }
-    save(key, data, query, book);
-    paint(data);
+    }});
+    if (current === controller) paint(result.data);
   } catch {
     if (!current.signal.aborted) status.textContent = saved ? '평점을 갱신하지 못해 저장된 결과를 표시해요.' : partial?.ratings.length ? '도착한 평점만 표시해요. 나머지는 다시 확인해 주세요.' : '평점 사이트에 연결하지 못했어요.';
   } finally {
@@ -205,11 +157,16 @@ export async function showRatings(query, book, force = false) {
 // A title, author, cover or a different library copy cannot establish that link.
 export function editionRatings(records, edition) {
   const isbn = normalizeIsbn(edition?.isbn);
-  const saved = isbn && records[isbn];
+  const saved = (isbn || edition?.author) && records[ratingKey(edition.title,edition)];
   if (saved?.version !== 2 || !Array.isArray(saved.data?.ratings)) return [];
   return Object.keys(sites).flatMap(platform => {
     const row = saved.data.ratings.find(r => r?.platform === platform);
     if (!Number.isFinite(row?.rating) || row.rating_count === 0 || !Number.isFinite(row.rating_scale) || row.rating_scale <= 0 || row.rating < 0 || row.rating > row.rating_scale) return [];
+    if (!isbn) {
+      const work = foreignSites.has(platform) && row.comparison_scope === (platform === 'amazon' ? 'original_product' : 'work');
+      const listing = platform === 'watcha' && bookIdentity(edition,{title:row.book_title,author:row.author}) === 'match';
+      return work || listing ? [row] : [];
+    }
     if (platform === 'watcha' && row.comparison_scope === 'watcha_entry') {
       return normalizeIsbn(row.selected_isbn) === isbn && !row.isbn && row.author && row.book_title &&
         /^https:\/\/pedia\.watcha\.com\/ko(?:-KR)?\/contents\/b\w+$/.test(row.url) ? [row] : [];
@@ -324,8 +281,6 @@ export function shelfRatingSummary(rows, bookKey, name, href, statuses = {}) {
   return section;
 }
 
-// Read-only on the shelf. Returning from a detail page, including via bfcache,
-// never schedules a rating crawl or a history-sync write.
 export function mountSavedRatings(panel, onChange) {
   const list = panel.querySelector('.saved-rating-books');
   let signature;
@@ -333,17 +288,19 @@ export function mountSavedRatings(panel, onChange) {
     const records = cache();
     const items = Object.entries(records).filter(([, item]) => Array.isArray(item?.data?.ratings))
       .sort((a, b) => b[1].time - a[1].time);
-    const next = JSON.stringify(items.map(([key, item]) => [key, item.time]));
+    const next = JSON.stringify(items);
     if (next === signature) return;
     signature = next;
     onChange?.(records);
     panel.hidden = !items.length;
     panel.querySelector('summary span').textContent = items.length + '권';
+    const expanded = new Set([...list.querySelectorAll('details[open]')].map(el=>el.dataset.key));
     list.replaceChildren();
     for (const [key, item] of items) {
       const domestic = item.data.ratings.find(row => !['goodreads','amazon','librarything'].includes(row.platform) && row.book_title);
       const title = item.title || domestic?.book_title || key;
       const record = document.createElement('details');
+      record.dataset.key = key;
       const sameEditionName = items.some(([otherKey, other]) => otherKey !== key && other.title === item.title &&
         other.author === item.author && other.publisher === item.publisher);
       const identifier = sameEditionName && /^\d{10,13}$/.test(key) ? 'ISBN ' + key : '';
@@ -359,9 +316,12 @@ export function mountSavedRatings(panel, onChange) {
         record.append(rows);
       });
       list.append(record);
+      if (expanded.has(key)) record.open = true;
     }
   }
   window.addEventListener('pageshow', update);
+  window.addEventListener('ratings-updated', update);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });
   window.addEventListener('storage', event => { if (event.key === storage || event.key === null) update(); });
   update();
 }

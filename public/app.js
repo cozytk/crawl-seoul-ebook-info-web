@@ -1,8 +1,9 @@
+import './session-update.js?v=6';
 import { connectJournal } from './journal-link.js';
 import { icon, mountPageControls } from './controls.js';
 import { sectionToggle } from './disclosure.js';
 import { coverURL, displayBooks } from './book-display.js';
-import { showRatings, cancelRatings } from './ratings.js';
+import { showRatings, cancelRatings } from './ratings.js?v=6';
 import { syncWatch, pruneWatches, watchState } from './shelf-watch.js';
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, compareEntries, isSam, previewEntries, sourceIssues, sourceStatusLabel, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
 import { classifyTitle, loadShelf, registerTitles, routeFor, saveShelf } from './shelf-model.js';
@@ -155,7 +156,9 @@ for (const link of [$('#write-search-entry'),$('.header-tools .journal-link')]) 
 }
 $('#refresh-search').addEventListener('click', () => search(state.query, { preserve: true, fresh: true }));
 $('#share-search').addEventListener('click', async () => {
-  const url = searchViewURL(location.href, state);
+  const view = new URL(location.href);
+  view.hash = '';
+  const url = searchViewURL(view.href, state);
   try {
     await navigator.clipboard.writeText(url);
     announce('검색어와 필터가 담긴 링크를 복사했습니다.');
@@ -237,7 +240,9 @@ function resetFilters() {
 
 function syncURL(mode = 'replace') {
   if (mode === 'none') return;
-  const url = searchViewURL(location.href, state);
+  const view = new URL(location.href);
+  if (mode === 'push') view.hash = '';
+  const url = searchViewURL(view.href, state);
   if (url !== location.href) history[mode === 'push' ? 'pushState' : 'replaceState']({}, '', url);
 }
 
@@ -1151,6 +1156,24 @@ if (initialQuery) {
   search(initialQuery, { historyMode: 'replace', view: readSearchView(location.href), record });
 }
 
+// Late catalogue results can move the ratings section several screens down.
+if (initialQuery && location.hash === '#reader-ratings' &&
+    performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') {
+  const target = $('#reader-ratings');
+  const anchor = new ResizeObserver(() => {
+    if (location.hash === '#reader-ratings') target.scrollIntoView({block:'start',behavior:'instant'});
+  });
+  anchor.observe($('#search-results'));
+  const intent = new AbortController();
+  function stopFollowing() {
+    anchor.disconnect();
+    intent.abort();
+  }
+  for (const event of ['pointerdown','keydown','wheel','touchstart','pagehide','hashchange']) {
+    window.addEventListener(event,stopFollowing,{signal:intent.signal,passive:true});
+  }
+  setTimeout(stopFollowing,60000);
+}
 displayBooks($('#book-exhibit'), loadShelf());
 function refreshShelf() {
   displayBooks($('#book-exhibit'), loadShelf());
@@ -1161,11 +1184,11 @@ function refreshShelf() {
 // filters and current results, refreshing only providers past their own TTL.
 function resumeSearch() {
   if (document.hidden || !navigator.onLine || !state.query || state.stopped) return;
+  if ($('#rating-grid').getAttribute('aria-busy') !== 'true') void showRatings(state.query, state.selection);
   if (state.loading) { render(); return; }
   if (state.interruptedOffline) {
     if (!state.config.length) void loadConfig();
     const ids = incompleteProviderIds(state.config, state.providers);
-    if (ids.length && !$('#rating-retry').hidden) void showRatings(state.query, state.selection);
     search(state.query, {preserve:true, fresh:true, providers:ids.length ? ids : undefined});
     return;
   }
@@ -1174,7 +1197,15 @@ function resumeSearch() {
     if (ids.length) retrySources(ids);
   }
 }
+function interruptRatings() {
+  cancelRatings();
+  $('#rating-grid').setAttribute('aria-busy','false');
+  $('#rating-retry').hidden = false;
+}
+window.addEventListener('pagehide', interruptRatings);
 window.addEventListener('offline', () => {
+  interruptRatings();
+  if (state.query) $('#rating-status').textContent = '오프라인 · 연결되면 다시 확인해요.';
   if (state.loading) state.controller?.abort(new DOMException('인터넷 연결 끊김', 'OfflineError'));
 });
 window.addEventListener('online', resumeSearch);

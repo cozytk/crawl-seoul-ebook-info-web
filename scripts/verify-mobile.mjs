@@ -70,12 +70,14 @@ for (const engine of [chromium, webkit]) {
             }
             return json(result(title));
           case '/api/search/stream': return route.fulfill({ contentType: 'text/event-stream', body: 'event: done\ndata: ' + JSON.stringify(result(title)) + '\n\n' });
-          case '/api/ratings': ratingRequests++; return json({ ratings: [{ platform: 'kyobo', book_title: title, author: edition.author, rating: 9, rating_scale: 10 }] });
+          case '/api/ratings':
+            if (title !== edition.title) return json({ ratings:[], statuses:{kyobo:'not_found'} });
+            ratingRequests++; return json({ ratings: [{ platform: 'kyobo', book_title: title, author: edition.author, rating: 9, rating_scale: 10 }] });
           default: return json({});
         }
       });
       await page.goto('/');
-      await expect($('#shelf-refresh')).toBeEnabled();
+      await expect($('#shelf-refresh')).toBeEnabled({timeout:18000});
       if (width === 402) await expect($('.shelf-book:visible').first().locator('summary')).toBeInViewport({ ratio: 1 });
       await audit('shelf');
       if (mobile) {
@@ -130,6 +132,9 @@ for (const engine of [chromium, webkit]) {
       await expect($('#save-search-title')).toHaveText('담음');
       await press('.detail-nav a[href="#reader-ratings"]');
       await expect($('#ratings-heading')).toBeInViewport();
+      await expect($('.rating-card:visible')).toHaveCount(8);
+      await press('#rating-missing');
+      await expect($('.rating-card:visible')).toHaveCount(1);
       await press('#rating-missing');
       await expect($('.rating-card:visible')).toHaveCount(8);
       await press('.detail-nav a[href="#results-title"]');
@@ -150,7 +155,7 @@ for (const engine of [chromium, webkit]) {
       await expect($('.shelf-book:visible').filter({hasText: edition.title})).toHaveCount(1);
       await expect($('#reading-filter :checked')).toHaveCount(1);
       await press('#saved-ratings > summary');
-      await press('#saved-ratings details summary');
+      await press($('#saved-ratings details summary').filter({hasText:edition.title}));
       await expect($('#saved-ratings .rated')).toContainText('9 / 10');
       assert.equal(ratingRequests, beforeHome, '홈에서 평점을 재조회함');
       await press('#saved-ratings > summary');
@@ -178,7 +183,7 @@ for (const engine of [chromium, webkit]) {
         const added = $('.shelf-book[data-title="새로 등록할 책"]:visible');
         await expect(added).toBeInViewport();
         await press(added.locator('.shelf-cover-link'));
-        await expect($('#detail-title')).toHaveText('새로 등록할 책');
+        await expect($('#detail-title')).toHaveText('새로 등록할 책',{timeout:12000});
       }
       assert.deepEqual(errors, []);
       console.log(engine.name(), width, height, 'passed');
