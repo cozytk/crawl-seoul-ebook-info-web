@@ -36,8 +36,28 @@ export function matchesBookTitle(title, candidate) {
     titleKey(title) === titleKey(main));
 }
 
+// Only strip recognized edition labels when looking up a selected work.
+// Its saved title, ISBN, ratings, shared link and free-text searches stay intact.
+export function catalogueTitle(title) {
+  const base = title.replace(/\s*[(\[]\s*(?:개정판|\d+\s*주년\s*기념판|\d+만\s*부\s*(?:기념\s*)?(?:뉴|스페셜)?\s*에디션)\s*[)\]]\s*$/, '');
+  return /[\p{L}\p{N}]/u.test(base) ? base : title;
+}
+
 function plainCatalogueTitle(title) {
-  return title.replace(/^\[[^\]\d]{1,20}\]\s*/, '').replace(/([가-힣])\s*\([A-Za-z][A-Za-z '\-]*\)(?=\s*[:：=]|\s*$)/, '$1');
+  return catalogueTitle(title).replace(/^\[[^\]\d]{1,20}\]\s*/, '').replace(/([가-힣])\s*\([A-Za-z][A-Za-z '\-]*\)(?=\s*[:：=]|\s*$)/, '$1');
+}
+
+// Provider credits can contain literal <name> wrappers, or a translator
+// joined to the author's role ("룰루 밀러 저정지인 역"). Keep this cleanup
+// local to catalogue comparisons so saved shelf and history keys stay stable.
+function catalogueAuthorKey(value = '') {
+  const credits = value.replace(/<([^<>]+)>/g, '$1')
+    .replace(/\s저(?=[가-힣]{2,5}\s역(?:\s저|[가-힣]{2,5}\s감수)?$)/, ' 저/')
+    .replace(/\s+(?:지음|저자|공저|저|글|\(지은이\))\s*,/g, ' 저/')
+    .replace(/(?:\s+외|외\s*\d+명)(?=\s*[/|;；]|$)/g, '');
+  // A single role can apply to a comma-separated list of contributors.
+  const otherRole = /\s+(?:\[(?:공|같이)\]\s*)?\(?(?:공역|역자|옮긴이|옮김|번역|역|감수|그림|낭독)\)?(?:\s+저)?\s*$/;
+  return authorKey(credits.split(/[/|;；]/).filter(group => !otherRole.test(group)).join('/'));
 }
 
 export function bookIdentity(selection, book) {
@@ -46,8 +66,10 @@ export function bookIdentity(selection, book) {
   const candidate = plainCatalogueTitle(book.title || '');
   if (!matchesBookTitle(title, candidate) && !matchesBookTitle(candidate, title)) return 'different';
   // Older browser results include structured author text for some catalogues.
-  const actual = authorKey(book.author || book.rawStatusText?.match(/^저자\s+(.+?)(?= \/ (?:출판사|분류|밀리 |소장|구독 |SAM |크레마클럽)|$)/)?.[1]);
+  const actual = catalogueAuthorKey(book.author || book.rawStatusText?.match(/^저자\s+(.+?)(?= \/ (?:출판사|분류|밀리 |소장|구독 |SAM |크레마클럽)|$)/)?.[1]);
   if (!actual) return 'unknown';
   const names = actual.split(',');
-  return authorKey(selection.author).split(',').every(name => names.includes(name)) ? 'match' : 'different';
+  const selected = authorKey(selection.author).split(',');
+  if (selected.every(name => names.includes(name))) return 'match';
+  return selected.some(name => names.includes(name)) ? 'unknown' : 'different';
 }

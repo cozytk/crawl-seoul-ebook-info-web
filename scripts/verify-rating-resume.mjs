@@ -110,7 +110,7 @@ for (const engine of [chromium,webkit]) {
     // Resume a stale standalone session without destroying unsaved input.
     await page.route(baseURL+'/',async route=>{
       const response = await route.fetch();
-      await route.fulfill({response,body:(await response.text()).replace('/shelf.js?v=6','/shelf.js?v=next')});
+      await route.fulfill({response,body:(await response.text()).replace(/\/shelf\.js\?v=\d+/,'/shelf.js?v=next')});
     });
     await page.evaluate(()=>{
       const now = Date.now();

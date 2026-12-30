@@ -74,6 +74,13 @@ for (const engine of [webkit,chromium]) {
         .map(([i,m,age])=>[books[i].title,data(i,m,start-age*60000)]);
       await page.evaluate(async ({titles,past})=>{
         localStorage.setItem('seoul-library:shelf',JSON.stringify(titles));
+        // Visible shelf rows refresh scores independently. Keep them fresh so
+        // this test still catches extra API calls triggered by loan checks.
+        const { storage, sites, mergeRecord } = await import('/rating-cache.js');
+        const ratings = [{ platform:'kyobo', rating:8, rating_scale:10 }];
+        const statuses = Object.fromEntries(Object.keys(sites).map(site=>[site,'done']));
+        localStorage.setItem(storage,JSON.stringify(Object.fromEntries(titles.filter(book=>book.isbn)
+          .map(book=>[book.isbn,mergeRecord(null,{ ratings,statuses },Date.now(),book.title,book)]))));
         const { writeSearchCache }=await import('/search-cache.js');
         await Promise.all(past.map(([title,d])=>writeSearchCache(title,d)));
       },{titles,past});
@@ -85,8 +92,10 @@ for (const engine of [webkit,chromium]) {
       await expect($(row(0)+' .book-access')).not.toContainText('확인 중');
       await expect($('.shelf-book:visible')).toHaveCount(9);
       await expect($('.header-actions .journal-link,#open-history:is(.header-actions *)')).toHaveCount(0);
+      await tap('#tools-toggle');
       await expect($('.header-tools .journal-link')).toBeVisible();
       await expect($('#open-history')).toBeVisible();
+      await tap('#tools-toggle');
       await expect($('.shelf-mutual .shelf-book:visible')).toHaveCount(1);
       release();
       await expect(refresh).toBeEnabled();
@@ -103,6 +112,7 @@ for (const engine of [webkit,chromium]) {
       assert.equal(calls.length,before);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await tap('[data-group=current]');
+      await tap('#check-toggle');
       await expect($('.shelf-book:visible')).toHaveCount(3);
       for(const i of [0,1,6]) await expect($(row(i))).toBeVisible();
       await expect(refresh).toHaveAccessibleName(/현재 필터 2권/);
@@ -175,6 +185,7 @@ for (const engine of [webkit,chromium]) {
       assert.deepEqual(calls.slice(interrupted).map(c=>c[0]),[0,2,3,7,6]);
       assert.deepEqual(await state(),titles);
       assert.ok(extra.every(path=>path==='/api/watches'));
+      await tap('#tools-toggle');
       await tap('.header-tools .journal-link');
       await expect($('.book-row')).toHaveCount(4);
       await tap('#files');

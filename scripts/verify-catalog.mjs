@@ -24,6 +24,8 @@ try {
     ratings: [{ platform: 'kyobo', rating: 9, rating_scale: 10 }], statuses: { yes24: 'timeout' }
   } }));
   await page.goto(origin + '/');
+  await expect(page.locator('.shelf-book')).toHaveCount(1);
+  await page.locator('#find-toggle').click();
   await page.locator('#recent-toggle').click();
   const cover = page.locator('#book-exhibit a').first();
   await expect(cover).toHaveAccessibleName('테오');
@@ -31,6 +33,8 @@ try {
   const params = new URL(page.url()).searchParams;
   assert.equal(params.get('author'), '앨런 레비');
   assert.equal(params.get('isbn'), '9791175772892');
+  await expect(page.locator('#rating-grid .rating-card:visible')).toHaveCount(8);
+  await page.locator('#rating-missing').click();
   await expect(page.locator('#rating-grid .rating-card:visible')).toHaveCount(1);
   await page.locator('#rating-missing').click();
   await expect(page.locator('#rating-grid .rating-card:visible')).toHaveCount(8);
@@ -40,6 +44,9 @@ try {
   await page.locator('#save-search-title').click();
   await expect(page.locator('#save-search-feedback')).toContainText('담았어요');
   await page.locator('#save-search-feedback a').click();
+  // Wait for the shelf module to install the mobile controls after navigation.
+  await expect(page.locator('.shelf-book')).toHaveCount(2);
+  await page.locator('#find-toggle').click();
   await page.locator('#recent-toggle').click();
   await expect(page.locator('#book-exhibit a').first()).toHaveAccessibleName('바이브');
   // 합성 소장 정보의 보조 필터는 좁은 화면에서 상태 메뉴에 있다.

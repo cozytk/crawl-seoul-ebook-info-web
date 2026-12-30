@@ -666,13 +666,7 @@ async function fetchHtmlBooks(provider, query, signal) {
         ? pickNumber($(".book_list").text().replace(/,/g, ""), [/(\d+)종/])
         : pickNumber(html.replace(/,/g, ""), [/totalCount\s*:\s*["'](\d+)/]);
     if (totalResults === null) throw providerDataError("도서관 검색 결과 구조를 확인할 수 없습니다.");
-    const books = parseBooksFromHtml(html, query, url).map(book => {
-      if (provider.id !== "guro-owned" || !book.detailURL) return book;
-      const type = new URL(book.detailURL, url).searchParams.get("cttsDvsnCode");
-      if (type === "001") return { ...book, contentKind: "ebook", contentType: "EB" };
-      if (type === "002") return { ...book, contentKind: "audiobook", contentType: "AB" };
-      return book;
-    });
+    const books = parseBooksFromHtml(html, query, url);
     if (totalResults > 0 && !books.length) throw providerDataError("도서관 검색 결과는 있지만 도서 정보를 읽지 못했습니다.");
     const pageSize = yes24Style ? 10 : 20;
     // Gangnam renders its empty-result message inside a .book placeholder.
@@ -712,14 +706,39 @@ export function parseSeodaemunPage(html, url, page = 1) {
     const reservable = row.find('input[value="예약"]:not(:disabled), input[value="예약하기"]:not(:disabled)').length > 0;
     const reservationCount = pickNumber(rawStatusText, [/예약\s*:\s*(\d+)/]);
     const decision = decideAvailability({ text: "", availableCount, holdingsCount, reservationCount: null, reservable });
-    // Catalogue bylines combine the author, publisher and date in one li.
-    const author = compactText(row.find(".writer").contents().first().text());
-    books.push({ title, author, detailURL, rawStatusText, loanedCount, holdingsCount, availableCount, reservationCount, decision,
+    books.push({ title, ...catalogueByline(row, $), detailURL, rawStatusText, loanedCount, holdingsCount, availableCount, reservationCount, decision,
       coverImageURL: row.find(".img img").attr("src"), storeName: "소장형",
-      contentKind: /오디오/.test(row.find(".small").text()) ? "audiobook" : "ebook" });
+      ...catalogueFormat(row, detailURL) });
   });
   if (records.length && !books.length) throw providerDataError("서대문 소장형 도서 정보를 읽을 수 없습니다.");
   return { books, totalResults, recordCount: records.length, hasMore: page * 20 < totalResults };
+}
+
+function catalogueByline(row, $) {
+  // Kyobo library rows use author <span>publisher</span> publication date.
+  // Keep all nodes before the publisher, including highlighted names and coauthors.
+  const writer = row.find("li.writer").first();
+  const publisher = writer.children("span").first();
+  if (row.is(".book_resultList > li") && publisher.length) {
+    const parts = writer.contents();
+    const split = parts.toArray().indexOf(publisher[0]);
+    const date = compactText(parts.slice(split + 1).text());
+    return {
+      author: compactText(parts.slice(0, split).text()),
+      publisher: compactText(publisher.text()),
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(date) && { publicationDate: date })
+    };
+  }
+  const author = row.find(".author, .book_author, .book-author, .writer, [itemprop=author]").first().text() ||
+    row.find("dt").filter((_, item) => /^(저자|지은이)\s*[:：]?$/.test(compactText($(item).text()))).first().next("dd").text();
+  return { author: compactText(author) };
+}
+
+function catalogueFormat(row, detailURL) {
+  if (!row.is(".book_resultList > li")) return {};
+  const code = detailURL && new URL(detailURL).searchParams.get("cttsDvsnCode");
+  const audio = code === "002" || row.find(".small.audio").length || /오디오/.test(row.find(".small").text());
+  return audio ? { contentKind: "audiobook", contentType: "AB" } : { contentKind: "ebook", contentType: "EB" };
 }
 
 function parseBooksFromHtml(html, query, searchURL) {
@@ -799,10 +818,8 @@ function parseBooksFromHtml(html, query, searchURL) {
       const previewOnclick = previewAnchor?.attr("onclick") || "";
       const coverImageURL = node.find("img[src]").first().attr("src") || null;
       const storeName = detectStoreName(node, text);
-      const author = compactText(node.find(".author, .book_author, .book-author, .writer, [itemprop=author]").first().text() ||
-        node.find("dt").filter((_, item) => /^(저자|지은이)\s*[:：]?$/.test(compactText($(item).text()))).first().next("dd").text());
       candidates.push({
-        title, author,
+        title, ...catalogueByline(node, $), ...catalogueFormat(node, detailURL),
         storeName,
         detailURL,
         detailOnclick,
@@ -1337,8 +1354,10 @@ function scoreBook(book) {
 }
 
 function extractTitle(node, fallbackText) {
+  // YES24 puts a subject badge next to the title. A one-character title is valid.
+  const linkedTitle = compactText(node.find(".book_title a, .tit a").first().text());
+  if (linkedTitle) return linkedTitle;
   const selectors = [
-    ".book_title a",
     ".book_title",
     ".title",
     ".book_tit",

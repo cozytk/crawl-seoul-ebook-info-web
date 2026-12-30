@@ -3,8 +3,8 @@ import { getWritable, sleep } from 'workflow';
 async function checkBook(book) {
   'use step';
   const { shelfProviders } = await import('../server.js');
-  const { classifyTitle, shelfBook } = await import('../public/shelf-model.js');
-  const providers = await shelfProviders(shelfBook(book).title);
+  const { classifyTitle, shelfLookupTitle } = await import('../public/shelf-model.js');
+  const providers = await shelfProviders(shelfLookupTitle(book));
   const result = classifyTitle(book, providers);
   for (const field of ['entry', 'paid']) {
     if (!result[field]) continue;

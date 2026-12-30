@@ -8,7 +8,7 @@ import { syncWatch, pruneWatches, watchState } from './shelf-watch.js';
 import { entriesFrom, filterEntries, formatOf, groupEntries, bestEntry, compareEntries, isSam, previewEntries, sourceIssues, sourceStatusLabel, stateLabel, incompleteProviderIds, readSearchView, searchViewURL } from './search-model.js';
 import { classifyTitle, loadShelf, registerTitles, routeFor, saveShelf } from './shelf-model.js';
 import { searchRefreshIds, formatCheckedAt, hasSearchResults, readSearchCache, recoverEunpyeongSearch, writeSearchCache } from './search-cache.js';
-import { bookIdentity, normalizeBookSelection, titleKey } from './book-identity.js';
+import { bookIdentity, catalogueTitle, normalizeBookSelection, titleKey } from './book-identity.js';
 import { mountSearchHistory } from './search-history.js';
 import { mountBookPicker } from './book-picker.js';
 
@@ -270,6 +270,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
   $('#save-search-feedback').hidden = true;
   $('#q').removeAttribute('aria-invalid');
   const edition = view?.selection || selection || (preserve ? state.selection : null);
+  const lookupTitle = edition ? catalogueTitle(query) : query;
   // A second tap must not abort both active streams. Compare the edition, not just the title.
   const same = state.query === query && edition?.isbn === state.selection?.isbn && edition?.author === state.selection?.author;
   if (state.loading && same && !view) {
@@ -338,7 +339,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
   render();
   try {
     if (!fresh) {
-      const cached = await readSearchCache(query, Boolean(state.selection));
+      const cached = await readSearchCache(lookupTitle, Boolean(state.selection));
       if (requestId !== state.requestId) return;
       const watched = watchState(state.selection || query).latest;
       if (cached && !(watched?.searchedAt > cached.searchedAt)) {
@@ -358,7 +359,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       }
     }
     announce(`${query} 검색을 시작합니다. 도착하는 결과부터 표시합니다.`);
-    const params = new URLSearchParams({ q: query, compact: '1' });
+    const params = new URLSearchParams({ q: lookupTitle, compact: '1' });
     if (providers?.length) params.set('providers', providers.join(','));
     if (fresh) params.set('fresh', '1');
     if (controller.signal.aborted) throw controller.signal.reason;
@@ -385,7 +386,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       if (!subset.some(p => !p.ok && p.catalogueNotice)) return;
       // Keep the existing bounded retry policy, but overlap it with unrelated
       // libraries. A later search must never receive results from this request.
-      recovery = recoverEunpyeongSearch(query, { libraryResults:subset, searchedAt:state.searchedAt },
+      recovery = recoverEunpyeongSearch(lookupTitle, { libraryResults:subset, searchedAt:state.searchedAt },
         { signal:controller.signal, providers:retryableSources }).then(data => {
           if (requestId === state.requestId && !controller.signal.aborted) {
             mergeResults(data.libraryResults);
@@ -477,7 +478,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       }
     }
     const currentResults = { libraryResults:state.providers, searchedAt:state.searchedAt };
-    const recovered = recovery ? currentResults : await recoverEunpyeongSearch(query, { libraryResults: state.providers, searchedAt: state.searchedAt }, {
+    const recovered = recovery ? currentResults : await recoverEunpyeongSearch(lookupTitle, currentResults, {
       signal: controller.signal, providers,
       onRetry(ids, data) {
         Object.assign(state, { providers: data.libraryResults, complete: false, retrying: new Set(ids), retryTotal: ids.length });
@@ -495,7 +496,7 @@ async function search(query, { historyMode = 'push', view, selection, preserve =
       throw new Error('새로 확인하지 못해 이전 결과를 표시해요.');
     }
     state.fromStorage = false;
-    await writeSearchCache(query, { libraryResults: state.providers, searchedAt: state.searchedAt });
+    await writeSearchCache(lookupTitle, { libraryResults: state.providers, searchedAt: state.searchedAt });
     if (requestId !== state.requestId) return;
     completionNotice = true;
   } catch (error) {

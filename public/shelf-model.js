@@ -1,9 +1,14 @@
 import { compareEntries, entriesFrom, formatOf, isSam, matchesBookTitle, sourceIssues, titleKey } from './search-model.js';
-import { bookIdentity } from './book-identity.js';
+import { bookIdentity, catalogueTitle } from './book-identity.js';
 
 export * from './shelf-books.js';
 export { loadShelf, saveShelf } from './shelf-local.js';
 import { shelfBook } from './shelf-books.js';
+
+export function shelfLookupTitle(value) {
+  const { title, author } = shelfBook(value);
+  return author ? catalogueTitle(title) : title;
+}
 
 export function routeFor(entry) {
   const { book } = entry;

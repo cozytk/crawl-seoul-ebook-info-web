@@ -1,4 +1,6 @@
 const RESULT_LIMIT = 100;
+// Earlier snapshots can have publisher and date embedded in the author.
+export const CATALOG_VERSION = 3;
 const EUNPYEONG_RETRY_INTERVAL_MS = 120000;
 const EUNPYEONG_SOURCES = new Set(['eunpyeong-ebook', 'eunpyeong-public']);
 const TRANSIENT_STATUS_CODES = new Set([0, 408, 425, 429, 500, 502, 503, 504]);
@@ -92,8 +94,7 @@ export async function readSearchCache(query, requireBookMetadata = false) {
     return await new Promise(resolve => {
       request.onsuccess = () => {
         const cached = request.result;
-        // Refresh pre-Seodaemun snapshots when an installed app reopens.
-        const current = cached?.catalogVersion === 2 || cached?.libraryResults?.some(provider => provider.providerId === 'seodaemun');
+        const current = cached?.catalogVersion === CATALOG_VERSION;
         resolve(current && (!requireBookMetadata || cached.hasBookMetadata) ? cached : null);
       };
       request.onerror = () => resolve(null);
@@ -114,7 +115,7 @@ export async function writeSearchCache(query, { libraryResults, searchedAt }) {
     const previous = results.get(key);
     previous.onsuccess = () => {
       if (previous.result?.searchedAt > searchedAt) return;
-      results.put({ key, catalogVersion: 2, libraryResults, searchedAt, hasBookMetadata: true });
+      results.put({ key, catalogVersion: CATALOG_VERSION, libraryResults, searchedAt, hasBookMetadata: true });
       let retained = 0;
       const request = results.index('searchedAt').openCursor(null, 'prev');
       request.onsuccess = () => {

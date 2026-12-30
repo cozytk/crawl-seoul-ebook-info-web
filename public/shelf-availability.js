@@ -1,5 +1,6 @@
 import { classifyTitle, shelfBookKey, shelfBook, readingStatus, READING_STATES } from './shelf-model.js';
 import { resolveJournalBook } from './journal-model.js';
+import { CATALOG_VERSION } from './search-cache.js';
 
 export const MAX_REQUESTS = 2;
 export const SHORT_INTERVAL = 30 * 60_000;
@@ -78,13 +79,20 @@ export function storeResult(scope,book,result) {
     const key = storageKey(scope,book);
     const existing = JSON.parse(localStorage.getItem(key));
     if (existing?.searchedAt && (!result.searchedAt || existing.searchedAt > result.searchedAt)) return;
-    localStorage.setItem(key,JSON.stringify({ ...result,entry:compact(result.entry),paid:compact(result.paid),origin:'saved' }));
+    localStorage.setItem(key,JSON.stringify({ ...result,catalogVersion:CATALOG_VERSION,
+      entry:compact(result.entry),paid:compact(result.paid),origin:'saved' }));
   } catch { /* Storage disabled or full. Retain this tab's result. */ }
 }
 export function storedResult(scope,book) {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey(scope,book)));
     if (saved && ['now','mutual','reserve','unavailable','check','sam'].includes(saved.category) &&
-        (!saved.searchedAt || validTime(saved.searchedAt))) return saved;
+        (!saved.searchedAt || validTime(saved.searchedAt))) {
+      // Keep the previous route offline, but recheck matches made with old metadata.
+      if (saved.catalogVersion !== CATALOG_VERSION && (shelfBook(book).author || saved.entry?.book?.author)) {
+        return { ...saved, incomplete:true };
+      }
+      return saved;
+    }
   } catch { /* Try the existing search cache. */ }
 }

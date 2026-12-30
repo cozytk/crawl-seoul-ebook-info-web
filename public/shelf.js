@@ -10,7 +10,7 @@ import { due as ratingsDue, lookupRatings, ratingKey, sites } from './rating-cac
 import { bookURL, coverURL, displayEdition, displayAuthor, displayBooks, jacket } from './book-display.js';
 import { migrateWatchKeys, syncWatch, pruneWatches, newerSnapshot, watchState, WATCH_POLL_MS } from './shelf-watch.js';
 import { isReadingActive, loadShelf, needsDailyCheck, READING_STATES, registerTitles,
-  saveShelf, shelfBook, shelfBookKey, shelfWorkKey, SHELF_KEY, updateReadingStatus } from './shelf-model.js';
+  saveShelf, shelfBook, shelfBookKey, shelfLookupTitle, shelfWorkKey, SHELF_KEY, updateReadingStatus } from './shelf-model.js';
 import { formatCheckedAt, readSearchCache, writeSearchCache } from './search-cache.js';
 import { openJournal, snapshot } from './journal-store.js';
 import { MAX_REQUESTS, groups, projectedStates, displayState, immediate, due, failed, observation,
@@ -406,7 +406,7 @@ function pump() {
 
 async function lookup(key,job,controller) {
   const {book,manual} = job;
-  const {title} = shelfBook(book);
+  const title = shelfLookupTitle(book);
   const scope = displayedScope;
   const previous = results.get(key);
   const params = new URLSearchParams({ q:title });
@@ -454,11 +454,11 @@ async function restoreAndCheck() {
   // Read the old IndexedDB search cache concurrently, then publish once.
   await Promise.all(titles.map(async book=>{
     const key = shelfBookKey(book);
-    const {title,author} = shelfBook(book);
+    const {author} = shelfBook(book);
     const local = results.get(key) || storedResult(displayedScope,book);
     let best = local;
     if (!local && checkable(book)) {
-      const legacy = await readSearchCache(title,Boolean(author));
+      const legacy = await readSearchCache(shelfLookupTitle(book),Boolean(author));
       if (legacy?.libraryResults?.length) {
         best = { ...observation(book,legacy),origin:'saved' };
         if (!best.searchedAt) best.retryAt = 0;
